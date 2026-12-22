@@ -1,0 +1,91 @@
+import type { AthleteProfile, AppPreferences, DayTypeConfig, SorenessTag } from '../types';
+
+export const DEFAULT_PROFILE: AthleteProfile = {
+  name: 'Atleta',
+  age: 21,
+  heightCm: 191,
+  currentWeightKg: 85,
+  goalRateMinKgWeek: 0.25,
+  goalRateMaxKgWeek: 0.35,
+};
+
+export const DEFAULT_PREFERENCES: AppPreferences = {
+  activeModelId: 'model-ul-3d',
+  vibrateOnRestEnd: true,
+  keepScreenAwakeDefault: true,
+  defaultBarbellKg: 20,
+  warmupRestSeconds: 60,
+};
+
+export const SORENESS_TAGS: SorenessTag[] = [
+  'Sem dores',
+  'Adutor',
+  'Posterior',
+  'Joelho',
+  'Gémeo',
+  'Ombro',
+  'Lombar',
+];
+
+export const DEFAULT_DAY_TYPES: DayTypeConfig[] = [
+  {
+    id: 'normal',
+    name: 'Dia Normal',
+    shortLabel: 'Normal',
+    description: 'Seg–Sex | Ginásio + Futebol leve',
+    calories: 3250,
+    protein: 170,
+    carbs: 465,
+    fat: 80,
+    fiber: 38,
+    waterMl: 3500,
+    sodiumMg: 2800,
+    potassiumMg: 4000,
+    magnesiumMg: 400,
+  },
+  {
+    id: 'pre_jogo',
+    name: 'Pré-Jogo',
+    shortLabel: 'Pré-Jogo',
+    description: 'Sábado | Descanso + Carregar glicogénio',
+    calories: 3350,
+    protein: 165,
+    carbs: 515,
+    fat: 68,
+    fiber: 32,
+    waterMl: 3800,
+    sodiumMg: 3000,
+    potassiumMg: 4000,
+    magnesiumMg: 400,
+  },
+  {
+    id: 'dia_jogo',
+    name: 'Dia de Jogo',
+    shortLabel: 'Dia de Jogo',
+    description: 'Domingo | Intensidade altíssima',
+    calories: 3750,
+    protein: 170,
+    carbs: 610,
+    fat: 68,
+    fiber: 22,
+    waterMl: 4800,
+    sodiumMg: 4000,
+    potassiumMg: 4500,
+    magnesiumMg: 420,
+  },
+  {
+    id: 'descanso',
+    name: 'Dia de Descanso',
+    shortLabel: 'Descanso',
+    description: 'Recuperação ativa sem treino',
+    calories: 2950,
+    protein: 165,
+    carbs: 400,
+    fat: 78,
+    fiber: 38,
+    waterMl: 3200,
+    sodiumMg: 2500,
+    potassiumMg: 3800,
+    magnesiumMg: 400,
+  },
+];

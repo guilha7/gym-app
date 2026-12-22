@@ -1,0 +1,30 @@
+{
+  "name": "AtletaPRO — Nutrição, Treino & Futebol",
+  "short_name": "AtletaPRO",
+  "description": "App de gestão diária de nutrição, treino de ginásio, futebol, hidratação e recuperação.",
+  "lang": "pt-PT",
+  "start_url": "/",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#09090b",
+  "theme_color": "#09090b",
+  "icons": [
+    {
+      "src": "/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    }
+  ]
+}
