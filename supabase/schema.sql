@@ -197,3 +197,16 @@ drop policy if exists "football_sessions_delete_own" on public.football_sessions
 create policy "football_sessions_delete_own"
   on public.football_sessions for delete
   using (auth.uid() = user_id);
+
+-- ============================================================================
+-- 5. Permissões explícitas para o role authenticated (a RLS restringe ao próprio user_id)
+-- ============================================================================
+grant usage on schema public to authenticated;
+
+grant select, insert, update, delete on table public.athlete_configs to authenticated;
+grant select, insert, update, delete on table public.daily_logs to authenticated;
+grant select, insert, update, delete on table public.workout_sessions to authenticated;
+grant select, insert, update, delete on table public.football_sessions to authenticated;
+
+-- Atualiza a cache da API do Supabase imediatamente
+notify pgrst, 'reload schema';
