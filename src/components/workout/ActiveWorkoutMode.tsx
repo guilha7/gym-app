@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import {
+  ArrowLeftRight,
   ArrowRight,
   Check,
   CheckCircle2,
@@ -268,6 +269,13 @@ export function ActiveWorkoutMode() {
 
   const fixedNote = activeEx ? data.exerciseNotes[activeEx.exerciseId] ?? '' : '';
 
+  const supersetPartners = activeEx?.supersetGroup
+    ? activeWorkout.exercises.filter(
+        (e) =>
+          e.supersetGroup === activeEx.supersetGroup && e.exerciseId !== activeEx.exerciseId,
+      )
+    : [];
+
   return (
     <div className="space-y-4">
       {/* Top Active Session Banner */}
@@ -379,8 +387,8 @@ export function ActiveWorkoutMode() {
                       {doneWorking}/{ex.targetSets} séries
                     </span>
                     {ex.supersetGroup && (
-                      <span className="rounded bg-violet-500/20 px-1 text-[9px] font-semibold text-violet-300">
-                        SS
+                      <span className="rounded bg-violet-500/20 px-1.5 py-0.5 text-[9px] font-bold text-violet-300">
+                        Supersérie
                       </span>
                     )}
                   </div>
@@ -432,6 +440,44 @@ export function ActiveWorkoutMode() {
               </button>
             )}
           </div>
+
+          {/* 1-Click Superset Switcher Banner */}
+          {supersetPartners.length > 0 && (
+            <div className="mt-3 space-y-2 rounded-xl border border-violet-500/40 bg-violet-500/12 p-3">
+              {supersetPartners.map((partner) => {
+                const partnerDone = partner.sets.filter(
+                  (s) => s.type === 'working' && s.completed,
+                ).length;
+                return (
+                  <div
+                    key={partner.exerciseId}
+                    className="flex flex-wrap items-center justify-between gap-2"
+                  >
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-violet-300">
+                        <Link2 className="h-3 w-3 shrink-0" />
+                        <span>Supersérie ligada</span>
+                      </div>
+                      <div className="truncate text-xs font-semibold text-violet-100">
+                        {partner.exerciseName}{' '}
+                        <span className="font-normal tabular-nums text-violet-300/80">
+                          ({partnerDone}/{partner.targetSets} séries)
+                        </span>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => selectExercise(partner.exerciseId)}
+                      className="flex shrink-0 items-center gap-1.5 rounded-xl bg-violet-500 px-3.5 py-2 text-xs font-bold text-zinc-950 transition hover:bg-violet-400 active:scale-95"
+                    >
+                      <ArrowLeftRight className="h-3.5 w-3.5" />
+                      <span>Alternar</span>
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          )}
 
           {/* Last Session Reference */}
           <div className="mt-3 rounded-xl border border-zinc-800/80 bg-zinc-950/75 px-3 py-2.5 text-xs">

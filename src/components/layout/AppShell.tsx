@@ -45,35 +45,53 @@ export function AppShell({ children }: { children: ReactNode }) {
   const showDateNav = activeTab === 'today' || activeTab === 'food';
 
   const renderSyncPill = () => {
-    if (!isCloudAvailable || !user) {
+    if (syncStatus === 'error') {
       return (
-        <span className="inline-flex items-center gap-1.5 rounded-full border border-zinc-800 bg-zinc-900 px-2.5 py-1 text-[11px] font-medium text-zinc-400">
-          <HardDrive className="h-3 w-3 text-zinc-400" />
-          Local
-        </span>
+        <button
+          type="button"
+          onClick={() => setActiveTab('settings')}
+          title="Ver diagnóstico de sincronização nas Definições"
+          className="inline-flex items-center gap-1.5 rounded-full border border-rose-500/45 bg-rose-500/15 px-2.5 py-1 text-[11px] font-semibold text-rose-300 transition hover:bg-rose-500/25"
+        >
+          <CloudOff className="h-3 w-3 shrink-0" />
+          Erro de Sync
+        </button>
+      );
+    }
+    if (!isCloudAvailable || !user || syncStatus === 'local' || syncStatus === 'idle') {
+      return (
+        <button
+          type="button"
+          onClick={() => setActiveTab('settings')}
+          title="Modo local — abre Definições para ligar a sincronização"
+          className="inline-flex items-center gap-1.5 rounded-full border border-zinc-800 bg-zinc-900 px-2.5 py-1 text-[11px] font-medium text-zinc-400 transition hover:border-zinc-700 hover:text-zinc-200"
+        >
+          <HardDrive className="h-3 w-3 shrink-0 text-zinc-400" />
+          Offline / Local
+        </button>
       );
     }
     if (syncStatus === 'syncing') {
       return (
-        <span className="inline-flex items-center gap-1.5 rounded-full border border-sky-500/30 bg-sky-500/10 px-2.5 py-1 text-[11px] font-medium text-sky-300">
-          <RefreshCw className="h-3 w-3 animate-spin" />
-          A sincronizar
-        </span>
-      );
-    }
-    if (syncStatus === 'error') {
-      return (
-        <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-500/30 bg-amber-500/10 px-2.5 py-1 text-[11px] font-medium text-amber-300">
-          <CloudOff className="h-3 w-3" />
-          Offline
-        </span>
+        <button
+          type="button"
+          onClick={() => setActiveTab('settings')}
+          className="inline-flex items-center gap-1.5 rounded-full border border-amber-500/40 bg-amber-500/15 px-2.5 py-1 text-[11px] font-semibold text-amber-300"
+        >
+          <RefreshCw className="h-3 w-3 shrink-0 animate-spin" />
+          A sincronizar...
+        </button>
       );
     }
     return (
-      <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1 text-[11px] font-medium text-emerald-300">
-        <Cloud className="h-3 w-3" />
+      <button
+        type="button"
+        onClick={() => setActiveTab('settings')}
+        className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/35 bg-emerald-500/15 px-2.5 py-1 text-[11px] font-semibold text-emerald-300 transition hover:bg-emerald-500/25"
+      >
+        <Cloud className="h-3 w-3 shrink-0" />
         Sincronizado
-      </span>
+      </button>
     );
   };
 

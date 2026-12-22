@@ -168,77 +168,108 @@ export function FoodView() {
         </div>
       )}
 
-      {/* Compact Daily Nutrition Header */}
-      <section className="rounded-2xl border border-zinc-800/80 bg-zinc-900/70 p-4">
-        <div className="flex flex-wrap items-baseline justify-between gap-2">
-          <div>
-            <span className="text-xs font-semibold text-zinc-400">{target.name}</span>
-            <div className="flex items-baseline gap-2">
+      {/* Compact Daily Nutrition Header (Mobile-friendly 2x2 macro grid) */}
+      <section className="rounded-2xl border border-zinc-800/80 bg-zinc-900/70 p-3.5 sm:p-4">
+        <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+          <div className="min-w-0">
+            <span className="block text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
+              {target.name}
+            </span>
+            <div className="flex flex-wrap items-baseline gap-x-1.5">
               <span className="text-2xl font-extrabold tabular-nums text-white">
                 {formatNumberPT(totals.calories)}
               </span>
-              <span className="text-xs tabular-nums text-zinc-400">
+              <span className="text-xs font-medium tabular-nums text-zinc-400">
                 / {formatNumberPT(target.calories)} kcal
               </span>
             </div>
           </div>
 
-          <div className="flex gap-3 text-xs tabular-nums">
-            <div>
-              <span className="text-zinc-500">Prot </span>
-              <strong className="text-sky-300">
-                {totals.protein}/{target.protein}g
-              </strong>
-            </div>
-            <div>
-              <span className="text-zinc-500">Hidr </span>
-              <strong className="text-emerald-300">
-                {totals.carbs}/{target.carbs}g
-              </strong>
-            </div>
-            <div>
-              <span className="text-zinc-500">Gord </span>
-              <strong className="text-amber-300">
-                {totals.fat}/{target.fat}g
-              </strong>
-            </div>
-            <div className="hidden sm:block">
-              <span className="text-zinc-500">Fibra </span>
-              <strong className="text-violet-300">
-                {totals.fiber}/{target.fiber}g
-              </strong>
-            </div>
-          </div>
+          <span className="rounded-lg bg-zinc-950/90 px-2.5 py-1 text-[11px] font-semibold tabular-nums text-emerald-300">
+            {remainingKcal > 50
+              ? `Faltam ~${formatNumberPT(remainingKcal)} kcal`
+              : 'Na zona alvo'}
+          </span>
         </div>
+
         <div className="mt-2.5">
           <ProgressBar value={totals.calories} max={target.calories} heightClass="h-2" />
         </div>
 
+        {/* Clean 2x2 Grid on Mobile, 4 Columns on Desktop */}
+        <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
+          {[
+            {
+              label: 'Proteína',
+              val: totals.protein,
+              max: target.protein,
+              color: 'bg-sky-400',
+              text: 'text-sky-300',
+            },
+            {
+              label: 'Hidratos',
+              val: totals.carbs,
+              max: target.carbs,
+              color: 'bg-emerald-400',
+              text: 'text-emerald-300',
+            },
+            {
+              label: 'Gordura',
+              val: totals.fat,
+              max: target.fat,
+              color: 'bg-amber-400',
+              text: 'text-amber-300',
+            },
+            {
+              label: 'Fibra',
+              val: totals.fiber,
+              max: target.fiber,
+              color: 'bg-violet-400',
+              text: 'text-violet-300',
+            },
+          ].map((m) => (
+            <div
+              key={m.label}
+              className="min-w-0 rounded-xl border border-zinc-800/70 bg-zinc-950/70 px-2.5 py-2"
+            >
+              <div className="flex items-baseline justify-between gap-1">
+                <span className="truncate text-[11px] text-zinc-400">{m.label}</span>
+                <span className={`shrink-0 text-xs font-bold tabular-nums ${m.text}`}>
+                  {m.val}/{m.max}g
+                </span>
+              </div>
+              <div className="mt-1.5">
+                <ProgressBar value={m.val} max={m.max} colorClass={m.color} heightClass="h-1" />
+              </div>
+            </div>
+          ))}
+        </div>
+
         {/* Quick Action Row */}
-        <div className="mt-3.5 flex flex-wrap gap-2">
+        <div className="mt-3 flex flex-wrap gap-2">
           <button
             type="button"
             onClick={() => setQuickOpen(true)}
-            className="flex items-center gap-1.5 rounded-xl bg-zinc-800 px-3.5 py-2 text-xs font-semibold text-zinc-100 hover:bg-zinc-700 active:scale-95"
+            className="flex items-center gap-1.5 rounded-xl bg-zinc-800 px-3 py-2 text-xs font-semibold text-zinc-100 hover:bg-zinc-700 active:scale-95"
           >
-            <Zap className="h-3.5 w-3.5 text-amber-400" />
-            Adicionar Rápido (Kcal + Prot)
+            <Zap className="h-3.5 w-3.5 shrink-0 text-amber-400" />
+            <span>Rápido (Kcal + Prot)</span>
           </button>
           <button
             type="button"
             onClick={handleCopyYesterday}
-            className="flex items-center gap-1.5 rounded-xl bg-zinc-800 px-3.5 py-2 text-xs font-semibold text-zinc-100 hover:bg-zinc-700 active:scale-95"
+            className="flex items-center gap-1.5 rounded-xl bg-zinc-800 px-3 py-2 text-xs font-semibold text-zinc-100 hover:bg-zinc-700 active:scale-95"
           >
-            <Copy className="h-3.5 w-3.5 text-sky-400" />
-            Copiar de ontem
+            <Copy className="h-3.5 w-3.5 shrink-0 text-sky-400" />
+            <span>Copiar de ontem</span>
           </button>
           <button
             type="button"
             onClick={openNewFoodModal}
-            className="flex items-center gap-1.5 rounded-xl border border-zinc-700 bg-zinc-950 px-3.5 py-2 text-xs font-semibold text-zinc-200 hover:bg-zinc-800 active:scale-95"
+            className="flex items-center gap-1.5 rounded-xl border border-zinc-700 bg-zinc-950 px-3 py-2 text-xs font-semibold text-zinc-200 hover:bg-zinc-800 active:scale-95"
           >
-            <PlusCircle className="h-3.5 w-3.5 text-emerald-400" />
-            Novo alimento
+            <PlusCircle className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
+            <span>Novo alimento</span>
           </button>
         </div>
       </section>
@@ -294,10 +325,11 @@ export function FoodView() {
         </section>
       )}
 
-      {/* Sugestor "Fecha o Dia" */}
+      {/* Sugestor "Fecha o Dia" (recolhido por defeito) */}
       <CloseTheDayCard
         remainingKcal={remainingKcal}
         remainingProtein={remainingProtein}
+        consumedPct={target.calories > 0 ? Math.round((totals.calories / target.calories) * 100) : 0}
         suggestions={suggestions}
         onApplySuggestion={handleApplySuggestion}
       />

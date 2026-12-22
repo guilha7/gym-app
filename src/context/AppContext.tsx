@@ -32,6 +32,7 @@ import {
   saveLocalAppData,
 } from '../lib/storage';
 import {
+  formatSupabaseError,
   isSupabaseConfigured,
   pullAppDataFromSupabase,
   pushAppDataToSupabase,
@@ -115,7 +116,10 @@ interface AppContextValue {
   syncStatus: SyncStatus;
   syncError: string | null;
   lastSyncedAt: string | null;
+  initialPullDone: boolean;
   syncNow: () => Promise<void>;
+  pullFromCloudNow: () => Promise<{ found: boolean }>;
+  pushToCloudNow: () => Promise<void>;
 }
 
 const AppContext = createContext<AppContextValue | null>(null);
@@ -135,11 +139,21 @@ export function AppProvider({ children }: { children: ReactNode }) {
   );
   const [syncError, setSyncError] = useState<string | null>(null);
   const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null);
+  const [initialPullUserId, setInitialPullUserId] = useState<string | null>(null);
+  const initialPullDone = Boolean(user && initialPullUserId === user.id);
 
-  const skipNextCloudPushRef = useRef(false);
+  // Sync coordination refs (prevent race conditions & accidental cloud wipes)
+  const dataRef = useRef<AppData>(data);
+  const initialPullDoneRef = useRef(false);
+  const localMutationVersionRef = useRef(0);
+  const lastPushedVersionRef = useRef(0);
+  const isPushInFlightRef = useRef(false);
+  const lastSilentPullAtRef = useRef(0);
+  const [localDirtyTick, setLocalDirtyTick] = useState(0);
 
-  // Persist locally on every data change
+  // Keep latest data ref & persist locally on every change
   useEffect(() => {
+    dataRef.current = data;
     saveLocalAppData(data);
   }, [data]);
 
@@ -148,15 +162,27 @@ export function AppProvider({ children }: { children: ReactNode }) {
     saveActiveWorkout(activeWorkout);
   }, [activeWorkout]);
 
-  // Supabase Auth subscription
+  // Supabase persistent session subscription
   useEffect(() => {
     if (!supabase) return;
     let active = true;
 
-    supabase.auth.getSession().then(({ data: sessionData }) => {
-      if (!active) return;
-      setUser(sessionData.session?.user ?? null);
-    });
+    supabase.auth
+      .getSession()
+      .then(({ data: sessionData, error }) => {
+        if (!active) return;
+        if (error) {
+          setSyncStatus('error');
+          setSyncError(formatSupabaseError(error));
+          return;
+        }
+        setUser(sessionData.session?.user ?? null);
+      })
+      .catch((err: unknown) => {
+        if (!active) return;
+        setSyncStatus('error');
+        setSyncError(formatSupabaseError(err));
+      });
 
     const { data: listener } = supabase.auth.onAuthStateChange((_event, session) => {
       setUser(session?.user ?? null);
@@ -168,78 +194,187 @@ export function AppProvider({ children }: { children: ReactNode }) {
     };
   }, []);
 
-  // Initial pull when user signs in
+  // ============================================================================
+  // PULL-FIRST INITIAL SYNC (CRITICAL: NEVER OVERWRITE EXISTING CLOUD DATA)
+  // ============================================================================
   useEffect(() => {
-    if (!supabase || !user) return;
+    if (!supabase || !user) {
+      initialPullDoneRef.current = false;
+      return;
+    }
 
     let cancelled = false;
+    initialPullDoneRef.current = false;
 
-    const runPull = async () => {
+    const runPullFirst = async () => {
+      setInitialPullUserId(null);
       setSyncStatus('syncing');
       setSyncError(null);
+
       try {
         const cloudData = await pullAppDataFromSupabase(user);
         if (cancelled) return;
+
         if (cloudData) {
-          const localTime = Date.parse(data.updatedAt) || 0;
-          const cloudTime = Date.parse(cloudData.updatedAt) || 0;
-          if (cloudTime >= localTime) {
-            skipNextCloudPushRef.current = true;
-            setData(cloudData);
-          } else {
-            await pushAppDataToSupabase(user, data).catch(() => undefined);
-          }
+          // Cloud already has records for this account -> ALWAYS adopt cloud data first!
+          // Never overwrite existing cloud data with a new/empty device state.
+          lastPushedVersionRef.current = localMutationVersionRef.current;
+          dataRef.current = cloudData;
+          setData(cloudData);
         } else {
-          await pushAppDataToSupabase(user, data).catch(() => undefined);
+          // Brand-new account (cloud has zero records) -> upload current local state once
+          const serverUpdatedAt = await pushAppDataToSupabase(user, dataRef.current);
+          if (cancelled) return;
+          lastPushedVersionRef.current = localMutationVersionRef.current;
+          setData((prev) => ({ ...prev, updatedAt: serverUpdatedAt }));
         }
+
+        initialPullDoneRef.current = true;
+        setInitialPullUserId(user.id);
+        lastSilentPullAtRef.current = Date.now();
         setSyncStatus('synced');
+        setSyncError(null);
         setLastSyncedAt(new Date().toISOString());
       } catch (err: unknown) {
         if (cancelled) return;
+        // Keep initialPullDone = false so auto-push stays safely locked until Pull succeeds
+        initialPullDoneRef.current = false;
+        setInitialPullUserId(null);
         setSyncStatus('error');
-        setSyncError(err instanceof Error ? err.message : 'Erro ao sincronizar com a cloud.');
+        setSyncError(formatSupabaseError(err));
       }
     };
 
-    void runPull();
+    void runPullFirst();
 
     return () => {
       cancelled = true;
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [user?.id]);
+  }, [user]);
 
-  // Debounced auto-push when authenticated
+  // ============================================================================
+  // AUTO-PUSH ON LOCAL EDITS (800 ms debounce — ONLY AFTER PULL-FIRST SUCCEEDS)
+  // ============================================================================
   useEffect(() => {
     if (!supabase || !user) return;
-    if (skipNextCloudPushRef.current) {
-      skipNextCloudPushRef.current = false;
-      return;
-    }
+    if (!initialPullDoneRef.current) return;
+    if (localMutationVersionRef.current <= lastPushedVersionRef.current) return;
+
+    const targetVersion = localMutationVersionRef.current;
 
     const timer = window.setTimeout(() => {
+      if (!supabase || !user || !initialPullDoneRef.current) return;
+
+      isPushInFlightRef.current = true;
       setSyncStatus('syncing');
-      pushAppDataToSupabase(user, data)
-        .then(() => {
+
+      pushAppDataToSupabase(user, dataRef.current)
+        .then((serverUpdatedAt) => {
+          lastPushedVersionRef.current = Math.max(lastPushedVersionRef.current, targetVersion);
+          setData((prev) => {
+            // Only align timestamp if no newer local mutation happened during upload
+            if (localMutationVersionRef.current === targetVersion) {
+              return { ...prev, updatedAt: serverUpdatedAt };
+            }
+            return prev;
+          });
           setSyncStatus('synced');
           setSyncError(null);
           setLastSyncedAt(new Date().toISOString());
         })
         .catch((err: unknown) => {
           setSyncStatus('error');
-          setSyncError(err instanceof Error ? err.message : 'Falha na sincronização.');
+          setSyncError(formatSupabaseError(err));
+        })
+        .finally(() => {
+          isPushInFlightRef.current = false;
         });
-    }, 1500);
+    }, 800);
 
     return () => window.clearTimeout(timer);
-  }, [data, user]);
+  }, [localDirtyTick, user, initialPullDone]);
 
-  const mutateData = useCallback((updater: (prev: AppData) => AppData) => {
-    setData((prev) => ({
-      ...updater(prev),
-      updatedAt: new Date().toISOString(),
-    }));
+  // ============================================================================
+  // SILENT PULL ON DEVICE SWITCH (visibilitychange + window.focus)
+  // ============================================================================
+  useEffect(() => {
+    if (!supabase || !user) return;
+
+    const handleResumePull = async () => {
+      if (!supabase || !user) return;
+      if (document.visibilityState === 'hidden') return;
+      if (!initialPullDoneRef.current) return;
+      // Don't overwrite local edits that haven't been pushed yet
+      if (isPushInFlightRef.current || localMutationVersionRef.current > lastPushedVersionRef.current) {
+        return;
+      }
+      // Throttle silent pulls to max once every 2.5 seconds
+      const now = Date.now();
+      if (now - lastSilentPullAtRef.current < 2500) return;
+      lastSilentPullAtRef.current = now;
+
+      try {
+        const cloudData = await pullAppDataFromSupabase(user);
+        if (!cloudData) return;
+
+        // Re-check after await in case user edited locally while request was in flight
+        if (
+          isPushInFlightRef.current ||
+          localMutationVersionRef.current > lastPushedVersionRef.current
+        ) {
+          return;
+        }
+
+        const cloudMs = Date.parse(cloudData.updatedAt) || 0;
+        const localMs = Date.parse(dataRef.current.updatedAt) || 0;
+
+        if (cloudMs > localMs) {
+          lastPushedVersionRef.current = localMutationVersionRef.current;
+          dataRef.current = cloudData;
+          setData(cloudData);
+        }
+        setSyncStatus('synced');
+        setSyncError(null);
+        setLastSyncedAt(new Date().toISOString());
+      } catch (err: unknown) {
+        setSyncStatus('error');
+        setSyncError(formatSupabaseError(err));
+      }
+    };
+
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        void handleResumePull();
+      }
+    };
+    const onFocus = () => {
+      void handleResumePull();
+    };
+
+    document.addEventListener('visibilitychange', onVisibility);
+    window.addEventListener('focus', onFocus);
+
+    return () => {
+      document.removeEventListener('visibilitychange', onVisibility);
+      window.removeEventListener('focus', onFocus);
+    };
+  }, [user]);
+
+  const markLocalDirty = useCallback(() => {
+    localMutationVersionRef.current += 1;
+    setLocalDirtyTick((t) => t + 1);
   }, []);
+
+  const mutateData = useCallback(
+    (updater: (prev: AppData) => AppData) => {
+      setData((prev) => ({
+        ...updater(prev),
+        updatedAt: new Date().toISOString(),
+      }));
+      markLocalDirty();
+    },
+    [markLocalDirty],
+  );
 
   const getDailyLog = useCallback(
     (dateISO: string): DailyLog => {
@@ -680,7 +815,6 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   const applyWeekdayCalorieAdjustment = useCallback(
     (deltaKcal: number) => {
-      // Adds/subtracts deltaKcal to 'normal' day type (and adjusts carbs ~ deltaKcal / 4)
       const deltaCarbs = Math.round(deltaKcal / 4);
       mutateData((prev) => ({
         ...prev,
@@ -737,31 +871,132 @@ export function AppProvider({ children }: { children: ReactNode }) {
     setData(demo);
     setSelectedDate(getTodayISO());
     setActiveWorkout(null);
-  }, []);
+    markLocalDirty();
+  }, [markLocalDirty]);
 
   const clearAllData = useCallback(() => {
-    setData(createInitialAppData());
+    const clean = {
+      ...createInitialAppData(),
+      updatedAt: new Date().toISOString(),
+    };
+    setData(clean);
     setSelectedDate(getTodayISO());
     setActiveWorkout(null);
-  }, []);
+    markLocalDirty();
+  }, [markLocalDirty]);
 
-  const importFullData = useCallback((incoming: AppData) => {
-    setData(incoming);
-  }, []);
+  const importFullData = useCallback(
+    (incoming: AppData) => {
+      setData({ ...incoming, updatedAt: new Date().toISOString() });
+      markLocalDirty();
+    },
+    [markLocalDirty],
+  );
+
+  // ==========================================
+  // EXPLICIT MANUAL SYNC CONTROLS
+  // ==========================================
+  const pullFromCloudNow = useCallback(async (): Promise<{ found: boolean }> => {
+    if (!supabase || !user) return { found: false };
+    setSyncStatus('syncing');
+    setSyncError(null);
+    try {
+      const cloudData = await pullAppDataFromSupabase(user);
+      initialPullDoneRef.current = true;
+      setInitialPullUserId(user.id);
+      lastSilentPullAtRef.current = Date.now();
+
+      if (cloudData) {
+        lastPushedVersionRef.current = localMutationVersionRef.current;
+        dataRef.current = cloudData;
+        setData(cloudData);
+        setSyncStatus('synced');
+        setLastSyncedAt(new Date().toISOString());
+        return { found: true };
+      }
+
+      setSyncStatus('synced');
+      setLastSyncedAt(new Date().toISOString());
+      return { found: false };
+    } catch (err: unknown) {
+      setSyncStatus('error');
+      setSyncError(formatSupabaseError(err));
+      throw err;
+    }
+  }, [user]);
+
+  const pushToCloudNow = useCallback(async (): Promise<void> => {
+    if (!supabase || !user) return;
+    isPushInFlightRef.current = true;
+    setSyncStatus('syncing');
+    setSyncError(null);
+    try {
+      const serverUpdatedAt = await pushAppDataToSupabase(user, dataRef.current);
+      initialPullDoneRef.current = true;
+      setInitialPullUserId(user.id);
+      lastPushedVersionRef.current = localMutationVersionRef.current;
+      setData((prev) => ({ ...prev, updatedAt: serverUpdatedAt }));
+      setSyncStatus('synced');
+      setLastSyncedAt(new Date().toISOString());
+    } catch (err: unknown) {
+      setSyncStatus('error');
+      setSyncError(formatSupabaseError(err));
+      throw err;
+    } finally {
+      isPushInFlightRef.current = false;
+    }
+  }, [user]);
 
   const syncNow = useCallback(async () => {
     if (!supabase || !user) return;
     setSyncStatus('syncing');
     setSyncError(null);
     try {
-      await pushAppDataToSupabase(user, data);
-      setSyncStatus('synced');
-      setLastSyncedAt(new Date().toISOString());
+      // If local edits are pending (and initial pull was already done), push first
+      if (
+        initialPullDoneRef.current &&
+        localMutationVersionRef.current > lastPushedVersionRef.current
+      ) {
+        await pushToCloudNow();
+        return;
+      }
+
+      // Otherwise pull first (safe Pull-First), and if cloud is newer adopt it; if cloud is empty, push local
+      const cloudData = await pullAppDataFromSupabase(user);
+      initialPullDoneRef.current = true;
+      setInitialPullUserId(user.id);
+      lastSilentPullAtRef.current = Date.now();
+
+      if (!cloudData) {
+        await pushToCloudNow();
+        return;
+      }
+
+      const cloudMs = Date.parse(cloudData.updatedAt) || 0;
+      const localMs = Date.parse(dataRef.current.updatedAt) || 0;
+
+      if (cloudMs >= localMs) {
+        lastPushedVersionRef.current = localMutationVersionRef.current;
+        dataRef.current = cloudData;
+        setData(cloudData);
+        setSyncStatus('synced');
+        setLastSyncedAt(new Date().toISOString());
+      } else {
+        await pushToCloudNow();
+      }
     } catch (err: unknown) {
       setSyncStatus('error');
-      setSyncError(err instanceof Error ? err.message : 'Erro ao sincronizar.');
+      setSyncError(formatSupabaseError(err));
     }
-  }, [data, user]);
+  }, [user, pushToCloudNow]);
+
+  const effectiveSyncStatus: SyncStatus = !isSupabaseConfigured
+    ? 'local'
+    : !user
+      ? syncStatus === 'error'
+        ? 'error'
+        : 'local'
+      : syncStatus;
 
   return (
     <AppContext.Provider
@@ -807,10 +1042,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
         importFullData,
         isCloudAvailable: isSupabaseConfigured,
         user,
-        syncStatus: !isSupabaseConfigured ? 'local' : !user ? 'idle' : syncStatus,
+        syncStatus: effectiveSyncStatus,
         syncError,
         lastSyncedAt,
+        initialPullDone,
         syncNow,
+        pullFromCloudNow,
+        pushToCloudNow,
       }}
     >
       {children}

@@ -1,10 +1,11 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import {
   ChevronDown,
   ChevronUp,
   Clock,
   Dumbbell,
   History,
+  Link2,
   Play,
   SlidersHorizontal,
   Sparkles,
@@ -147,19 +148,64 @@ export function WorkoutView() {
                           <p className="mt-0.5 text-xs text-zinc-400">{tpl.subtitle}</p>
                         )}
 
-                        <ul className="mt-3 space-y-1">
-                          {tpl.exercises.map((ex) => (
-                            <li
-                              key={ex.id}
-                              className="flex items-center justify-between gap-2 text-xs text-zinc-300"
-                            >
-                              <span className="truncate">{ex.name}</span>
-                              <span className="shrink-0 tabular-nums text-[11px] text-zinc-500">
-                                {ex.targetSets}×{ex.repMin}–{ex.repMax}
-                              </span>
-                            </li>
-                          ))}
-                        </ul>
+                        <div className="mt-3 space-y-1.5">
+                          {(() => {
+                            const rows: ReactNode[] = [];
+                            let idx = 0;
+                            while (idx < tpl.exercises.length) {
+                              const ex = tpl.exercises[idx];
+                              if (ex.supersetGroup) {
+                                const groupName = ex.supersetGroup;
+                                const grouped = [ex];
+                                while (
+                                  idx + 1 < tpl.exercises.length &&
+                                  tpl.exercises[idx + 1].supersetGroup === groupName
+                                ) {
+                                  idx++;
+                                  grouped.push(tpl.exercises[idx]);
+                                }
+                                rows.push(
+                                  <div
+                                    key={`ss-${groupName}-${ex.id}`}
+                                    className="mt-2 rounded-xl border border-violet-500/35 bg-violet-500/10 p-2.5"
+                                  >
+                                    <div className="mb-1.5 flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-violet-300">
+                                      <Link2 className="h-3 w-3" />
+                                      <span>Supersérie</span>
+                                    </div>
+                                    <div className="space-y-1 border-l-2 border-violet-400/60 pl-2.5">
+                                      {grouped.map((gEx) => (
+                                        <div
+                                          key={gEx.id}
+                                          className="flex items-center justify-between gap-2 text-xs text-violet-100"
+                                        >
+                                          <span className="truncate font-medium">{gEx.name}</span>
+                                          <span className="shrink-0 tabular-nums text-[11px] text-violet-300/90">
+                                            {gEx.targetSets}×{gEx.repMin}–{gEx.repMax}
+                                          </span>
+                                        </div>
+                                      ))}
+                                    </div>
+                                  </div>,
+                                );
+                              } else {
+                                rows.push(
+                                  <div
+                                    key={ex.id}
+                                    className="flex items-center justify-between gap-2 text-xs text-zinc-300"
+                                  >
+                                    <span className="truncate">{ex.name}</span>
+                                    <span className="shrink-0 tabular-nums text-[11px] text-zinc-500">
+                                      {ex.targetSets}×{ex.repMin}–{ex.repMax}
+                                    </span>
+                                  </div>,
+                                );
+                              }
+                              idx++;
+                            }
+                            return rows;
+                          })()}
+                        </div>
                       </div>
 
                       <div className="mt-4 border-t border-zinc-800/70 pt-3">

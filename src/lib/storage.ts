@@ -6,10 +6,13 @@ import { DEFAULT_WORKOUT_MODELS } from '../data/defaultWorkouts';
 const DATA_STORAGE_KEY = 'atletapro_app_data_v1';
 const ACTIVE_WORKOUT_KEY = 'atletapro_active_workout_v1';
 
+// Epoch 0 guarantees an untouched brand-new device never looks "newer" than real cloud data.
+export const INITIAL_EPOCH_ISO = '1970-01-01T00:00:00.000Z';
+
 export function createInitialAppData(): AppData {
   return {
     version: 1,
-    updatedAt: new Date().toISOString(),
+    updatedAt: INITIAL_EPOCH_ISO,
     profile: { ...DEFAULT_PROFILE },
     preferences: { ...DEFAULT_PREFERENCES },
     dayTypes: DEFAULT_DAY_TYPES.map((d) => ({ ...d })),
@@ -67,7 +70,7 @@ export function normalizeAppData(raw: Partial<AppData>): AppData {
   const base = createInitialAppData();
   return {
     version: raw.version ?? base.version,
-    updatedAt: raw.updatedAt ?? new Date().toISOString(),
+    updatedAt: raw.updatedAt ?? INITIAL_EPOCH_ISO,
     profile: { ...base.profile, ...(raw.profile ?? {}) },
     preferences: { ...base.preferences, ...(raw.preferences ?? {}) },
     dayTypes:

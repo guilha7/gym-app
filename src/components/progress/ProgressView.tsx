@@ -363,9 +363,9 @@ export function ProgressView() {
             <ResponsiveContainer width="100%" height="100%">
               <LineChart data={weightChartData} margin={{ top: 8, right: 12, left: -12, bottom: 0 }}>
                 <CartesianGrid strokeDasharray="3 3" stroke="#27272a" />
-                <XAxis dataKey="date" stroke="#71717a" fontSize={11} />
+                <XAxis dataKey="date" stroke="#a1a1aa" fontSize={11} />
                 <YAxis
-                  stroke="#71717a"
+                  stroke="#a1a1aa"
                   fontSize={11}
                   domain={['dataMin - 0.5', 'dataMax + 0.5']}
                   tickFormatter={(v: number) => `${v}`}
@@ -376,9 +376,17 @@ export function ProgressView() {
                     border: '1px solid #3f3f46',
                     borderRadius: '12px',
                     fontSize: '12px',
+                    color: '#e2e8f0',
                   }}
+                  labelStyle={{ color: '#f8fafc', fontWeight: 600 }}
+                  itemStyle={{ color: '#e2e8f0' }}
                 />
-                <Legend wrapperStyle={{ fontSize: '12px' }} />
+                <Legend
+                  wrapperStyle={{ fontSize: '12px', color: '#e2e8f0', paddingTop: '6px' }}
+                  formatter={(value: string) => (
+                    <span className="text-slate-200">{value}</span>
+                  )}
+                />
                 <Line
                   type="monotone"
                   dataKey="peso"
@@ -438,17 +446,25 @@ export function ProgressView() {
                   margin={{ top: 8, right: 10, left: -14, bottom: 0 }}
                 >
                   <CartesianGrid strokeDasharray="3 3" stroke="#27272a" />
-                  <XAxis dataKey="date" stroke="#71717a" fontSize={11} />
-                  <YAxis stroke="#71717a" fontSize={11} domain={['dataMin - 5', 'dataMax + 5']} />
+                  <XAxis dataKey="date" stroke="#a1a1aa" fontSize={11} />
+                  <YAxis stroke="#a1a1aa" fontSize={11} domain={['dataMin - 5', 'dataMax + 5']} />
                   <Tooltip
                     contentStyle={{
                       backgroundColor: '#18181b',
                       border: '1px solid #3f3f46',
                       borderRadius: '12px',
                       fontSize: '12px',
+                      color: '#e2e8f0',
                     }}
+                    labelStyle={{ color: '#f8fafc', fontWeight: 600 }}
+                    itemStyle={{ color: '#e2e8f0' }}
                   />
-                  <Legend wrapperStyle={{ fontSize: '11px' }} />
+                  <Legend
+                    wrapperStyle={{ fontSize: '12px', color: '#e2e8f0', paddingTop: '6px' }}
+                    formatter={(value: string) => (
+                      <span className="text-slate-200">{value}</span>
+                    )}
+                  />
                   <Line
                     type="monotone"
                     dataKey="cargaMax"
@@ -517,17 +533,25 @@ export function ProgressView() {
                     margin={{ top: 6, right: 10, left: -18, bottom: 0 }}
                   >
                     <CartesianGrid strokeDasharray="3 3" stroke="#27272a" />
-                    <XAxis dataKey="grupo" stroke="#71717a" fontSize={11} />
-                    <YAxis stroke="#71717a" fontSize={11} domain={[0, 10]} />
+                    <XAxis dataKey="grupo" stroke="#a1a1aa" fontSize={11} />
+                    <YAxis stroke="#a1a1aa" fontSize={11} domain={[0, 10]} />
                     <Tooltip
                       contentStyle={{
                         backgroundColor: '#18181b',
                         border: '1px solid #3f3f46',
                         borderRadius: '12px',
                         fontSize: '12px',
+                        color: '#e2e8f0',
                       }}
+                      labelStyle={{ color: '#f8fafc', fontWeight: 600 }}
+                      itemStyle={{ color: '#e2e8f0' }}
                     />
-                    <Legend wrapperStyle={{ fontSize: '11px' }} />
+                    <Legend
+                      wrapperStyle={{ fontSize: '12px', color: '#e2e8f0', paddingTop: '6px' }}
+                      formatter={(value: string) => (
+                        <span className="text-slate-200">{value}</span>
+                      )}
+                    />
                     <Bar
                       dataKey="qualidade"
                       name="Qualidade (1–5)"
