@@ -163,12 +163,17 @@ export async function pushAppDataToSupabase(user: User, data: AppData): Promise<
   }
 
   // 5. Upsert athlete_configs LAST so its server `updated_at` acts as the canonical sync version
+  // Pack baseFoods & recipes inside preferences JSONB so zero SQL schema migrations are required
   const { data: cfgData, error: cfgError } = await supabase
     .from('athlete_configs')
     .upsert({
       user_id: user.id,
       profile: data.profile,
-      preferences: data.preferences,
+      preferences: {
+        ...data.preferences,
+        _baseFoods: data.baseFoods,
+        _recipes: data.recipes,
+      },
       day_types: data.dayTypes,
       foods: data.foods,
       workout_models: data.workoutModels,
@@ -243,13 +248,18 @@ export async function pullAppDataFromSupabase(user: User): Promise<AppData | nul
       ? new Date(Math.max(...timestamps)).toISOString()
       : new Date().toISOString();
 
+  const rawPrefs = (cfgRes.data?.preferences ?? {}) as Record<string, unknown>;
+  const { _baseFoods, _recipes, ...cleanPreferences } = rawPrefs;
+
   return normalizeAppData({
     version: 1,
     updatedAt: latestTs,
     profile: cfgRes.data?.profile,
-    preferences: cfgRes.data?.preferences,
+    preferences: cleanPreferences as Partial<AppData['preferences']> as AppData['preferences'],
     dayTypes: cfgRes.data?.day_types,
     foods: cfgRes.data?.foods,
+    baseFoods: Array.isArray(_baseFoods) ? (_baseFoods as AppData['baseFoods']) : undefined,
+    recipes: Array.isArray(_recipes) ? (_recipes as AppData['recipes']) : undefined,
     workoutModels: cfgRes.data?.workout_models,
     exerciseNotes: cfgRes.data?.exercise_notes,
     dailyLogs,

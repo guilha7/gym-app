@@ -1,14 +1,16 @@
 import { useState } from 'react';
-import { Pencil, Plus, Trash2 } from 'lucide-react';
+import { FileJson, Pencil, Plus, Trash2 } from 'lucide-react';
 import type { FoodCategory, FoodItem } from '../../types';
 import { useApp } from '../../context/AppContext';
 import { uid } from '../../lib/utils';
 import { Modal } from '../ui/Modal';
+import { ImportFoodJsonModal } from '../food/ImportFoodJsonModal';
 
 export function FoodLibraryEditor() {
-  const { data, saveFoodItem, deleteFoodItem } = useApp();
+  const { data, saveFoodItem, deleteFoodItem, importNutritionItems } = useApp();
   const [filterCat, setFilterCat] = useState<'all' | FoodCategory>('all');
   const [editing, setEditing] = useState<FoodItem | null>(null);
+  const [importOpen, setImportOpen] = useState(false);
 
   const items =
     filterCat === 'all' ? data.foods : data.foods.filter((f) => f.category === filterCat);
@@ -48,14 +50,24 @@ export function FoodLibraryEditor() {
             Edita macros, cria pratos novos ou remove itens que já não usas.
           </p>
         </div>
-        <button
-          type="button"
-          onClick={openNew}
-          className="flex items-center gap-1 rounded-xl bg-emerald-500 px-3 py-2 text-xs font-bold text-zinc-950 hover:bg-emerald-400"
-        >
-          <Plus className="h-3.5 w-3.5" />
-          Novo Item
-        </button>
+        <div className="flex flex-wrap gap-1.5">
+          <button
+            type="button"
+            onClick={() => setImportOpen(true)}
+            className="flex items-center gap-1 rounded-xl border border-sky-500/35 bg-sky-500/15 px-3 py-2 text-xs font-bold text-sky-200 hover:bg-sky-500/25"
+          >
+            <FileJson className="h-3.5 w-3.5" />
+            Importar JSON
+          </button>
+          <button
+            type="button"
+            onClick={openNew}
+            className="flex items-center gap-1 rounded-xl bg-emerald-500 px-3 py-2 text-xs font-bold text-zinc-950 hover:bg-emerald-400"
+          >
+            <Plus className="h-3.5 w-3.5" />
+            Novo Item
+          </button>
+        </div>
       </div>
 
       <div className="flex flex-wrap gap-1.5">
@@ -195,6 +207,15 @@ export function FoodLibraryEditor() {
           </form>
         )}
       </Modal>
+
+      <ImportFoodJsonModal
+        open={importOpen}
+        onClose={() => setImportOpen(false)}
+        allowAddToToday={false}
+        onImport={(imported) => {
+          importNutritionItems(imported);
+        }}
+      />
     </div>
   );
 }

@@ -1,6 +1,8 @@
 import type { AppData, DailyLog, FootballSession, SorenessTag, WorkoutSession } from '../types';
 import { DEFAULT_DAY_TYPES, DEFAULT_PREFERENCES, DEFAULT_PROFILE } from './defaultDayTypes';
 import { DEFAULT_FOODS } from './defaultFoods';
+import { DEFAULT_BASE_FOODS } from './defaultBaseFoods';
+import { DEFAULT_RECIPES } from './defaultRecipes';
 import { DEFAULT_WORKOUT_MODELS } from './defaultWorkouts';
 import {
   createMealEntryFromFood,
@@ -270,6 +272,8 @@ export function generateDemoData(): AppData {
     preferences: { ...DEFAULT_PREFERENCES },
     dayTypes: DEFAULT_DAY_TYPES.map((d) => ({ ...d })),
     foods: DEFAULT_FOODS.map((f) => ({ ...f })),
+    baseFoods: structuredClone(DEFAULT_BASE_FOODS),
+    recipes: structuredClone(DEFAULT_RECIPES),
     workoutModels: structuredClone(DEFAULT_WORKOUT_MODELS),
     exerciseNotes: {
       'ex-supino-plano': 'Banco furo 4, pegada ligeiramente mais larga que os ombros',

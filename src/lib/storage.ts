@@ -1,6 +1,8 @@
 import type { ActiveWorkoutState, AppData } from '../types';
 import { DEFAULT_DAY_TYPES, DEFAULT_PREFERENCES, DEFAULT_PROFILE } from '../data/defaultDayTypes';
 import { DEFAULT_FOODS } from '../data/defaultFoods';
+import { DEFAULT_BASE_FOODS } from '../data/defaultBaseFoods';
+import { DEFAULT_RECIPES } from '../data/defaultRecipes';
 import { DEFAULT_WORKOUT_MODELS } from '../data/defaultWorkouts';
 
 const DATA_STORAGE_KEY = 'atletapro_app_data_v1';
@@ -17,6 +19,8 @@ export function createInitialAppData(): AppData {
     preferences: { ...DEFAULT_PREFERENCES },
     dayTypes: DEFAULT_DAY_TYPES.map((d) => ({ ...d })),
     foods: DEFAULT_FOODS.map((f) => ({ ...f })),
+    baseFoods: structuredClone(DEFAULT_BASE_FOODS),
+    recipes: structuredClone(DEFAULT_RECIPES),
     workoutModels: structuredClone(DEFAULT_WORKOUT_MODELS),
     exerciseNotes: {},
     dailyLogs: {},
@@ -76,6 +80,9 @@ export function normalizeAppData(raw: Partial<AppData>): AppData {
     dayTypes:
       Array.isArray(raw.dayTypes) && raw.dayTypes.length > 0 ? raw.dayTypes : base.dayTypes,
     foods: Array.isArray(raw.foods) && raw.foods.length > 0 ? raw.foods : base.foods,
+    baseFoods:
+      Array.isArray(raw.baseFoods) && raw.baseFoods.length > 0 ? raw.baseFoods : base.baseFoods,
+    recipes: Array.isArray(raw.recipes) && raw.recipes.length > 0 ? raw.recipes : base.recipes,
     workoutModels:
       Array.isArray(raw.workoutModels) && raw.workoutModels.length > 0
         ? raw.workoutModels

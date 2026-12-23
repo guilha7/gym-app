@@ -2,6 +2,86 @@ export type TabId = 'today' | 'food' | 'workout' | 'progress' | 'settings';
 
 export type FoodCategory = 'principais' | 'lanches' | 'pais';
 
+export type BaseFoodGroup = 'proteinas' | 'hidratos' | 'outros';
+export type BaseFoodUnitMode = 'grams' | 'ml' | 'units';
+export type CookingState = 'cru' | 'cozido';
+
+export interface MacroProfile {
+  calories: number;
+  protein: number;
+  carbs: number;
+  fat: number;
+  fiber: number;
+  sodiumMg: number;
+  potassiumMg: number;
+  magnesiumMg: number;
+  waterMl?: number;
+}
+
+export interface BaseFoodPreset {
+  label: string;
+  amount: number;
+}
+
+export interface BaseFoodStateVariant {
+  stateKey: CookingState;
+  label: string;
+  perBase: MacroProfile;
+  presets: BaseFoodPreset[];
+}
+
+export interface BaseFoodItem {
+  id: string;
+  name: string;
+  group: BaseFoodGroup;
+  unitMode: BaseFoodUnitMode;
+  unitLabel: string;
+  perBase: MacroProfile;
+  presets: BaseFoodPreset[];
+  defaultState?: CookingState;
+  states?: {
+    cru: BaseFoodStateVariant;
+    cozido: BaseFoodStateVariant;
+  };
+  isSoup?: boolean;
+  notes?: string;
+}
+
+export interface PlateCartItem {
+  cartItemId: string;
+  food: BaseFoodItem;
+  amount: number;
+  cookingState?: CookingState;
+  displayLabel: string;
+  macros: MacroProfile;
+}
+
+export interface RecipeIngredient {
+  id: string;
+  baseFoodId?: string;
+  name: string;
+  unitMode: BaseFoodUnitMode;
+  unitLabel: string;
+  perBase: MacroProfile;
+  defaultEnabled: boolean;
+  defaultAmount: number;
+  presets: BaseFoodPreset[];
+}
+
+export interface DynamicRecipe {
+  id: string;
+  name: string;
+  description: string;
+  category: FoodCategory;
+  ingredients: RecipeIngredient[];
+}
+
+export interface RecipeIngredientSelection {
+  ingredientId: string;
+  enabled: boolean;
+  amount: number;
+}
+
 export type SorenessTag =
   | 'Sem dores'
   | 'Adutor'
@@ -221,6 +301,8 @@ export interface AppData {
   preferences: AppPreferences;
   dayTypes: DayTypeConfig[];
   foods: FoodItem[];
+  baseFoods: BaseFoodItem[];
+  recipes: DynamicRecipe[];
   workoutModels: WorkoutModel[];
   exerciseNotes: Record<string, string>;
   dailyLogs: Record<string, DailyLog>;

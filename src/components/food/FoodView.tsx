@@ -2,16 +2,25 @@ import { useMemo, useState } from 'react';
 import {
   Check,
   Copy,
+  CupSoda,
+  FileJson,
   Pencil,
   Plus,
   PlusCircle,
   Search,
+  SlidersHorizontal,
   Sparkles,
   Trash2,
   UtensilsCrossed,
   Zap,
 } from 'lucide-react';
-import type { CloseDaySuggestion, FoodCategory, FoodItem } from '../../types';
+import type {
+  CloseDaySuggestion,
+  DynamicRecipe,
+  FoodCategory,
+  FoodItem,
+  MealLogEntry,
+} from '../../types';
 import { useApp } from '../../context/AppContext';
 import { PARENTS_PORTION_SIZES, STANDARD_MULTIPLIERS } from '../../data/defaultFoods';
 import {
@@ -22,9 +31,15 @@ import {
   isWeekendDate,
   uid,
 } from '../../lib/utils';
+import { calculateDynamicRecipeTotals, createDefaultRecipeSelections } from '../../lib/nutrition';
 import { ProgressBar } from '../ui/ProgressBar';
 import { Modal } from '../ui/Modal';
 import { CloseTheDayCard } from './CloseTheDayCard';
+import { PlateBuilderTab } from './PlateBuilderTab';
+import { DynamicRecipeModal } from './DynamicRecipeModal';
+import { ImportFoodJsonModal } from './ImportFoodJsonModal';
+
+type FoodLibraryTab = 'montar' | FoodCategory;
 
 export function FoodView() {
   const {
@@ -33,15 +48,17 @@ export function FoodView() {
     currentDayLog,
     addFoodToDay,
     addQuickMeal,
+    addMealEntry,
     removeMealFromDay,
     updateMealMultiplier,
     copyMealsFromYesterday,
     saveFoodItem,
+    importNutritionItems,
     updateDailyLog,
   } = useApp();
 
-  const [libraryTab, setLibraryTab] = useState<FoodCategory>(() =>
-    isWeekendDate(selectedDate) ? 'pais' : 'principais',
+  const [libraryTab, setLibraryTab] = useState<FoodLibraryTab>(() =>
+    isWeekendDate(selectedDate) ? 'pais' : 'montar',
   );
   const [selectedMultiplier, setSelectedMultiplier] = useState<number>(1);
   const [searchQuery, setSearchQuery] = useState('');
@@ -54,6 +71,12 @@ export function FoodView() {
   const [quickProt, setQuickProt] = useState('');
   const [quickCarbs, setQuickCarbs] = useState('');
   const [quickFat, setQuickFat] = useState('');
+
+  // Dynamic Recipe Modal (Batidos & Receitas)
+  const [activeRecipe, setActiveRecipe] = useState<DynamicRecipe | null>(null);
+
+  // JSON Quick Import Modal
+  const [importJsonOpen, setImportJsonOpen] = useState(false);
 
   // Create / Edit food item modal
   const [editingFood, setEditingFood] = useState<FoodItem | null>(null);
@@ -75,6 +98,7 @@ export function FoodView() {
       if (q) {
         return f.name.toLowerCase().includes(q) || f.notes?.toLowerCase().includes(q);
       }
+      if (libraryTab === 'montar') return false;
       return f.category === libraryTab;
     });
   }, [data.foods, libraryTab, searchQuery]);
@@ -84,9 +108,11 @@ export function FoodView() {
     currentDayLog.dayTypeId === 'pre_jogo' ||
     currentDayLog.dayTypeId === 'dia_jogo';
 
+  const batidoRecipe = data.recipes[0] ?? null;
+
   const flash = (msg: string) => {
     setFeedbackMsg(msg);
-    window.setTimeout(() => setFeedbackMsg(null), 2600);
+    window.setTimeout(() => setFeedbackMsg(null), 2800);
   };
 
   const handleCopyYesterday = () => {
@@ -127,10 +153,11 @@ export function FoodView() {
   };
 
   const openNewFoodModal = () => {
+    const defaultCat: FoodCategory = libraryTab === 'montar' ? 'principais' : libraryTab;
     setEditingFood({
       id: uid('food'),
       name: '',
-      category: libraryTab,
+      category: defaultCat,
       portionLabel: '1 porção',
       calories: 300,
       protein: 20,
@@ -140,7 +167,7 @@ export function FoodView() {
       sodiumMg: 250,
       potassiumMg: 300,
       magnesiumMg: 40,
-      isCloseDayCandidate: libraryTab === 'lanches',
+      isCloseDayCandidate: defaultCat === 'lanches',
     });
     setFoodModalOpen(true);
   };
@@ -157,6 +184,16 @@ export function FoodView() {
     setFoodModalOpen(false);
     setEditingFood(null);
     flash('Alimento guardado na biblioteca!');
+  };
+
+  const handleConfirmPlate = (entry: MealLogEntry, hasSoup: boolean) => {
+    addMealEntry(selectedDate, entry, { markSoup: hasSoup });
+    flash(`Adicionado: ${entry.name}`);
+  };
+
+  const handleConfirmRecipe = (entry: MealLogEntry) => {
+    addMealEntry(selectedDate, entry);
+    flash(`Registado: ${entry.name}`);
   };
 
   return (
@@ -247,6 +284,24 @@ export function FoodView() {
 
         {/* Quick Action Row */}
         <div className="mt-3 flex flex-wrap gap-2">
+          {batidoRecipe && (
+            <button
+              type="button"
+              onClick={() => setActiveRecipe(batidoRecipe)}
+              className="flex items-center gap-1.5 rounded-xl bg-emerald-500/20 px-3 py-2 text-xs font-bold text-emerald-200 ring-1 ring-inset ring-emerald-500/40 hover:bg-emerald-500/30 active:scale-95"
+            >
+              <CupSoda className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
+              <span>Batido (Modular)</span>
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => setImportJsonOpen(true)}
+            className="flex items-center gap-1.5 rounded-xl bg-sky-500/15 px-3 py-2 text-xs font-bold text-sky-200 ring-1 ring-inset ring-sky-500/35 hover:bg-sky-500/25 active:scale-95"
+          >
+            <FileJson className="h-3.5 w-3.5 shrink-0 text-sky-400" />
+            <span>Importar JSON</span>
+          </button>
           <button
             type="button"
             onClick={() => setQuickOpen(true)}
@@ -334,7 +389,7 @@ export function FoodView() {
         onApplySuggestion={handleApplySuggestion}
       />
 
-      {/* Biblioteca de 1 Clique */}
+      {/* Biblioteca de 1 Clique + Montar Prato */}
       <section className="rounded-2xl border border-zinc-800/80 bg-zinc-900/70 p-4">
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
           <h2 className="text-sm font-bold text-white">Adicionar em 1 Clique</h2>
@@ -350,11 +405,12 @@ export function FoodView() {
           </div>
         </div>
 
-        {/* Category Tabs */}
+        {/* 4 Category Tabs */}
         {!searchQuery && (
-          <div className="mb-3 grid grid-cols-3 gap-1.5 rounded-xl bg-zinc-950 p-1">
+          <div className="mb-3 grid grid-cols-2 gap-1.5 rounded-xl bg-zinc-950 p-1 sm:grid-cols-4">
             {(
               [
+                { id: 'montar', label: 'Montar Prato' },
                 { id: 'principais', label: 'Principais' },
                 { id: 'lanches', label: 'Lanches & Batido' },
                 { id: 'pais', label: 'Comida dos Pais' },
@@ -364,7 +420,7 @@ export function FoodView() {
                 key={tab.id}
                 type="button"
                 onClick={() => setLibraryTab(tab.id)}
-                className={`rounded-lg py-2 text-xs font-semibold transition ${
+                className={`rounded-lg px-2 py-2 text-xs font-bold transition ${
                   libraryTab === tab.id
                     ? 'bg-emerald-500 text-zinc-950'
                     : 'text-zinc-400 hover:text-zinc-200'
@@ -376,156 +432,225 @@ export function FoodView() {
           </div>
         )}
 
-        {/* Multiplier bar (for Principais & Lanches) */}
-        {(libraryTab !== 'pais' || searchQuery) && (
-          <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl bg-zinc-950/70 px-3 py-2">
-            <span className="text-[11px] font-medium text-zinc-400">Porção / Multiplicador:</span>
-            <div className="flex flex-wrap gap-1">
-              {STANDARD_MULTIPLIERS.map((m) => (
-                <button
-                  key={m}
-                  type="button"
-                  onClick={() => setSelectedMultiplier(m)}
-                  className={`rounded-lg px-2.5 py-1 text-xs font-bold tabular-nums transition ${
-                    selectedMultiplier === m
-                      ? 'bg-emerald-500 text-zinc-950'
-                      : 'bg-zinc-800 text-zinc-300 hover:bg-zinc-700'
-                  }`}
-                >
-                  {m}x
-                </button>
-              ))}
-            </div>
-          </div>
-        )}
-
-        {libraryTab === 'pais' && !searchQuery && (
-          <div className="mb-3 rounded-xl border border-amber-500/25 bg-amber-500/10 px-3 py-2 text-xs text-amber-200">
-            Modo sem balança (Fim de semana): escolhe o prato e toca diretamente em{' '}
-            <strong>Normal</strong>, <strong>Cheio</strong> ou <strong>Repetir</strong>.
-          </div>
-        )}
-
-        {/* Food Cards */}
-        <div className="space-y-2">
-          {filteredFoods.map((food) => {
-            const isParentsDish = food.category === 'pais';
-
-            if (isParentsDish) {
-              return (
-                <div
-                  key={food.id}
-                  className="rounded-xl border border-zinc-800 bg-zinc-950/75 p-3.5"
-                >
-                  <div className="flex items-start justify-between gap-2">
-                    <div>
-                      <div className="text-sm font-semibold text-white">{food.name}</div>
-                      {food.notes && (
-                        <p className="mt-0.5 text-[11px] text-zinc-400">{food.notes}</p>
-                      )}
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => openEditFoodModal(food)}
-                      aria-label={`Editar ${food.name}`}
-                      className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-zinc-900 text-zinc-400 hover:bg-zinc-800 hover:text-white"
-                    >
-                      <Pencil className="h-3.5 w-3.5" />
-                    </button>
-                  </div>
-
-                  <div className="mt-3 grid grid-cols-3 gap-2">
-                    {PARENTS_PORTION_SIZES.map((sz) => (
+        {/* TAB: MONTAR PRATO / ALIMENTOS BASE */}
+        {!searchQuery && libraryTab === 'montar' ? (
+          <PlateBuilderTab baseFoods={data.baseFoods} onAddPlateToDay={handleConfirmPlate} />
+        ) : (
+          <>
+            {/* Receitas Dinâmicas (Batidos modulares com toggles) dentro de Lanches & Batido */}
+            {!searchQuery && libraryTab === 'lanches' && data.recipes.length > 0 && (
+              <div className="mb-3 space-y-2">
+                <div className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-emerald-400">
+                  <SlidersHorizontal className="h-3.5 w-3.5" />
+                  Batidos & Receitas Dinâmicas (ligar/desligar ingredientes)
+                </div>
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                  {data.recipes.map((rec) => {
+                    const base = calculateDynamicRecipeTotals(
+                      rec,
+                      createDefaultRecipeSelections(rec),
+                    ).totals;
+                    return (
                       <button
-                        key={sz.label}
+                        key={rec.id}
                         type="button"
-                        onClick={() => {
-                          addFoodToDay(selectedDate, food, sz.multiplier, sz.label);
-                          flash(`Adicionado: ${food.name} (${sz.label})`);
-                        }}
-                        className="flex flex-col items-center rounded-xl border border-zinc-800 bg-zinc-900 px-2 py-2.5 text-center transition hover:border-emerald-500/50 hover:bg-emerald-500/10 active:scale-95"
+                        onClick={() => setActiveRecipe(rec)}
+                        className="flex items-center justify-between gap-3 rounded-xl border border-emerald-500/35 bg-gradient-to-br from-emerald-950/35 to-zinc-950/90 p-3 text-left transition hover:border-emerald-400/60 active:scale-[0.99]"
                       >
-                        <span className="text-xs font-bold text-white">{sz.label}</span>
-                        <span className="mt-0.5 text-[11px] font-semibold tabular-nums text-emerald-400">
-                          {formatNumberPT(Math.round(food.calories * sz.multiplier))} kcal
-                        </span>
-                        <span className="text-[10px] tabular-nums text-sky-300">
-                          {Math.round(food.protein * sz.multiplier)}g prot
-                        </span>
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center gap-1.5">
+                            <CupSoda className="h-4 w-4 shrink-0 text-emerald-400" />
+                            <span className="truncate text-sm font-bold text-white">
+                              {rec.name}
+                            </span>
+                          </div>
+                          <div className="mt-1 text-xs tabular-nums text-zinc-400">
+                            <span className="font-semibold text-emerald-400">
+                              {formatNumberPT(base.calories)} kcal
+                            </span>{' '}
+                            · <span className="text-sky-300">{base.protein}g P</span> · {base.carbs}
+                            g H · {base.fat}g G
+                          </div>
+                          <div className="mt-0.5 text-[10px] text-emerald-300/80">
+                            Toca para personalizar ingredientes ON/OFF e quantidades →
+                          </div>
+                        </div>
                       </button>
-                    ))}
-                  </div>
-                </div>
-              );
-            }
-
-            const scaledKcal = Math.round(food.calories * selectedMultiplier);
-            const scaledProt = Math.round(food.protein * selectedMultiplier);
-            const scaledCarbs = Math.round(food.carbs * selectedMultiplier);
-            const scaledFat = Math.round(food.fat * selectedMultiplier);
-
-            return (
-              <div
-                key={food.id}
-                className="flex items-center justify-between gap-3 rounded-xl border border-zinc-800/90 bg-zinc-950/70 p-3 transition hover:border-zinc-700"
-              >
-                <div className="min-w-0 flex-1">
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <span className="text-sm font-semibold text-zinc-100">{food.name}</span>
-                    {food.isValerianTea && (
-                      <span className="rounded bg-violet-500/20 px-1.5 py-0.5 text-[10px] font-semibold text-violet-300">
-                        +250 ml água
-                      </span>
-                    )}
-                    {food.isSoup && (
-                      <span className="rounded bg-emerald-500/20 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-300">
-                        Marca sopa
-                      </span>
-                    )}
-                  </div>
-                  <div className="mt-1 flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-xs tabular-nums text-zinc-400">
-                    <span className="font-bold text-emerald-400">
-                      {formatNumberPT(scaledKcal)} kcal
-                    </span>
-                    <span className="text-sky-300">{scaledProt}g P</span>
-                    <span>{scaledCarbs}g H</span>
-                    <span>{scaledFat}g G</span>
-                    {food.fiber > 0 && (
-                      <span className="text-violet-300">
-                        {Math.round(food.fiber * selectedMultiplier)}g F
-                      </span>
-                    )}
-                  </div>
-                  {food.notes && <p className="mt-0.5 text-[11px] text-zinc-500">{food.notes}</p>}
-                </div>
-
-                <div className="flex shrink-0 items-center gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => openEditFoodModal(food)}
-                    aria-label={`Editar ${food.name}`}
-                    className="flex h-10 w-10 items-center justify-center rounded-xl bg-zinc-900 text-zinc-400 hover:bg-zinc-800 hover:text-white"
-                  >
-                    <Pencil className="h-4 w-4" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      addFoodToDay(selectedDate, food, selectedMultiplier);
-                      flash(
-                        `Adicionado: ${food.name}${selectedMultiplier !== 1 ? ` (${selectedMultiplier}x)` : ''}`,
-                      );
-                    }}
-                    aria-label={`Adicionar ${food.name}`}
-                    className="flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-500 text-zinc-950 transition hover:bg-emerald-400 active:scale-90"
-                  >
-                    <Plus className="h-5 w-5 stroke-[2.6]" />
-                  </button>
+                    );
+                  })}
                 </div>
               </div>
-            );
-          })}
-        </div>
+            )}
+
+            {/* Multiplier bar (for Principais & Lanches) */}
+            {(libraryTab !== 'pais' || searchQuery) && (
+              <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl bg-zinc-950/70 px-3 py-2">
+                <span className="text-[11px] font-medium text-zinc-400">
+                  Porção / Multiplicador:
+                </span>
+                <div className="flex flex-wrap gap-1">
+                  {STANDARD_MULTIPLIERS.map((m) => (
+                    <button
+                      key={m}
+                      type="button"
+                      onClick={() => setSelectedMultiplier(m)}
+                      className={`rounded-lg px-2.5 py-1 text-xs font-bold tabular-nums transition ${
+                        selectedMultiplier === m
+                          ? 'bg-emerald-500 text-zinc-950'
+                          : 'bg-zinc-800 text-zinc-300 hover:bg-zinc-700'
+                      }`}
+                    >
+                      {m}x
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {libraryTab === 'pais' && !searchQuery && (
+              <div className="mb-3 rounded-xl border border-amber-500/25 bg-amber-500/10 px-3 py-2 text-xs text-amber-200">
+                Modo sem balança (Fim de semana): escolhe o prato e toca diretamente em{' '}
+                <strong>Normal</strong>, <strong>Cheio</strong> ou <strong>Repetir</strong>.
+              </div>
+            )}
+
+            {/* Food Cards */}
+            <div className="space-y-2">
+              {filteredFoods.map((food) => {
+                const isParentsDish = food.category === 'pais';
+
+                if (isParentsDish) {
+                  return (
+                    <div
+                      key={food.id}
+                      className="rounded-xl border border-zinc-800 bg-zinc-950/75 p-3.5"
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div>
+                          <div className="text-sm font-semibold text-white">{food.name}</div>
+                          {food.notes && (
+                            <p className="mt-0.5 text-[11px] text-zinc-400">{food.notes}</p>
+                          )}
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => openEditFoodModal(food)}
+                          aria-label={`Editar ${food.name}`}
+                          className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-zinc-900 text-zinc-400 hover:bg-zinc-800 hover:text-white"
+                        >
+                          <Pencil className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+
+                      <div className="mt-3 grid grid-cols-3 gap-2">
+                        {PARENTS_PORTION_SIZES.map((sz) => (
+                          <button
+                            key={sz.label}
+                            type="button"
+                            onClick={() => {
+                              addFoodToDay(selectedDate, food, sz.multiplier, sz.label);
+                              flash(`Adicionado: ${food.name} (${sz.label})`);
+                            }}
+                            className="flex flex-col items-center rounded-xl border border-zinc-800 bg-zinc-900 px-2 py-2.5 text-center transition hover:border-emerald-500/50 hover:bg-emerald-500/10 active:scale-95"
+                          >
+                            <span className="text-xs font-bold text-white">{sz.label}</span>
+                            <span className="mt-0.5 text-[11px] font-semibold tabular-nums text-emerald-400">
+                              {formatNumberPT(Math.round(food.calories * sz.multiplier))} kcal
+                            </span>
+                            <span className="text-[10px] tabular-nums text-sky-300">
+                              {Math.round(food.protein * sz.multiplier)}g prot
+                            </span>
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  );
+                }
+
+                const scaledKcal = Math.round(food.calories * selectedMultiplier);
+                const scaledProt = Math.round(food.protein * selectedMultiplier);
+                const scaledCarbs = Math.round(food.carbs * selectedMultiplier);
+                const scaledFat = Math.round(food.fat * selectedMultiplier);
+                const linkedRecipe =
+                  food.id === 'food-batido-hiper' ? data.recipes[0] ?? null : null;
+
+                return (
+                  <div
+                    key={food.id}
+                    className="flex items-center justify-between gap-3 rounded-xl border border-zinc-800/90 bg-zinc-950/70 p-3 transition hover:border-zinc-700"
+                  >
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="text-sm font-semibold text-zinc-100">{food.name}</span>
+                        {food.isValerianTea && (
+                          <span className="rounded bg-violet-500/20 px-1.5 py-0.5 text-[10px] font-semibold text-violet-300">
+                            +250 ml água
+                          </span>
+                        )}
+                        {food.isSoup && (
+                          <span className="rounded bg-emerald-500/20 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-300">
+                            Marca sopa
+                          </span>
+                        )}
+                      </div>
+                      <div className="mt-1 flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-xs tabular-nums text-zinc-400">
+                        <span className="font-bold text-emerald-400">
+                          {formatNumberPT(scaledKcal)} kcal
+                        </span>
+                        <span className="text-sky-300">{scaledProt}g P</span>
+                        <span>{scaledCarbs}g H</span>
+                        <span>{scaledFat}g G</span>
+                        {food.fiber > 0 && (
+                          <span className="text-violet-300">
+                            {Math.round(food.fiber * selectedMultiplier)}g F
+                          </span>
+                        )}
+                      </div>
+                      {food.notes && (
+                        <p className="mt-0.5 text-[11px] text-zinc-500">{food.notes}</p>
+                      )}
+                    </div>
+
+                    <div className="flex shrink-0 items-center gap-1.5">
+                      {linkedRecipe && (
+                        <button
+                          type="button"
+                          onClick={() => setActiveRecipe(linkedRecipe)}
+                          title="Personalizar ingredientes ON/OFF"
+                          className="flex h-10 items-center gap-1 rounded-xl border border-emerald-500/40 bg-emerald-500/15 px-2.5 text-[11px] font-bold text-emerald-300 hover:bg-emerald-500/25 active:scale-95"
+                        >
+                          <SlidersHorizontal className="h-3.5 w-3.5" />
+                          <span className="hidden sm:inline">Modular</span>
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => openEditFoodModal(food)}
+                        aria-label={`Editar ${food.name}`}
+                        className="flex h-10 w-10 items-center justify-center rounded-xl bg-zinc-900 text-zinc-400 hover:bg-zinc-800 hover:text-white"
+                      >
+                        <Pencil className="h-4 w-4" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          addFoodToDay(selectedDate, food, selectedMultiplier);
+                          flash(
+                            `Adicionado: ${food.name}${selectedMultiplier !== 1 ? ` (${selectedMultiplier}x)` : ''}`,
+                          );
+                        }}
+                        aria-label={`Adicionar ${food.name}`}
+                        className="flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-500 text-zinc-950 transition hover:bg-emerald-400 active:scale-90"
+                      >
+                        <Plus className="h-5 w-5 stroke-[2.6]" />
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </>
+        )}
       </section>
 
       {/* Registos de Hoje */}
@@ -544,7 +669,7 @@ export function FoodView() {
 
         {currentDayLog.meals.length === 0 ? (
           <div className="rounded-xl border border-dashed border-zinc-800 py-8 text-center text-xs text-zinc-500">
-            Ainda não registaste refeições hoje. Usa os atalhos de 1 clique acima!
+            Ainda não registaste refeições hoje. Monta o prato ou usa os atalhos de 1 clique acima!
           </div>
         ) : (
           <div className="space-y-2">
@@ -607,6 +732,28 @@ export function FoodView() {
           </div>
         )}
       </section>
+
+      {/* Modal: Batido / Receita Dinâmica */}
+      <DynamicRecipeModal
+        recipe={activeRecipe}
+        onClose={() => setActiveRecipe(null)}
+        onConfirmMeal={handleConfirmRecipe}
+      />
+
+      {/* Modal: Importar JSON */}
+      <ImportFoodJsonModal
+        open={importJsonOpen}
+        onClose={() => setImportJsonOpen(false)}
+        onImport={(imported, alsoAdd) => {
+          importNutritionItems(imported, alsoAdd ? selectedDate : undefined);
+          const count = imported.foods.length + imported.baseFoods.length;
+          flash(
+            alsoAdd
+              ? `Importados ${count} itens e adicionados a hoje!`
+              : `Importados ${count} itens para a biblioteca!`,
+          );
+        }}
+      />
 
       {/* Modal: Adicionar Rápido (Kcal + Proteína) */}
       <Modal
@@ -697,7 +844,11 @@ export function FoodView() {
       <Modal
         open={foodModalOpen}
         onClose={() => setFoodModalOpen(false)}
-        title={editingFood && data.foods.some((f) => f.id === editingFood.id) ? 'Editar Alimento' : 'Novo Alimento'}
+        title={
+          editingFood && data.foods.some((f) => f.id === editingFood.id)
+            ? 'Editar Alimento'
+            : 'Novo Alimento'
+        }
         subtitle="100% editável — os valores guardados ficam disponíveis em 1 clique"
       >
         {editingFood && (
@@ -772,7 +923,9 @@ export function FoodView() {
             </div>
 
             <div>
-              <label className="mb-1 block text-xs font-medium text-zinc-400">Notas (opcional)</label>
+              <label className="mb-1 block text-xs font-medium text-zinc-400">
+                Notas (opcional)
+              </label>
               <input
                 type="text"
                 value={editingFood.notes ?? ''}

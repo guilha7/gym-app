@@ -13,6 +13,7 @@ import type {
   AppData,
   AppPreferences,
   AthleteProfile,
+  BaseFoodItem,
   DailyLog,
   DayTypeConfig,
   FoodItem,
@@ -76,6 +77,7 @@ interface AppContextValue {
     dateISO: string,
     entry: { name: string; calories: number; protein: number; carbs?: number; fat?: number },
   ) => void;
+  addMealEntry: (dateISO: string, entry: MealLogEntry, options?: { markSoup?: boolean }) => void;
   removeMealFromDay: (dateISO: string, mealId: string) => void;
   updateMealMultiplier: (dateISO: string, mealId: string, newMultiplier: number) => void;
   copyMealsFromYesterday: (dateISO: string) => number;
@@ -103,6 +105,12 @@ interface AppContextValue {
   applyWeekdayCalorieAdjustment: (deltaKcal: number) => void;
   saveFoodItem: (food: FoodItem) => void;
   deleteFoodItem: (foodId: string) => void;
+  saveBaseFoodItem: (item: BaseFoodItem) => void;
+  deleteBaseFoodItem: (itemId: string) => void;
+  importNutritionItems: (
+    imported: { foods: FoodItem[]; baseFoods: BaseFoodItem[] },
+    alsoAddToDateISO?: string,
+  ) => void;
   saveWorkoutModels: (models: WorkoutModel[]) => void;
 
   // Demo, Import, Reset
@@ -505,6 +513,18 @@ export function AppProvider({ children }: { children: ReactNode }) {
     [updateDailyLog],
   );
 
+  const addMealEntry = useCallback(
+    (dateISO: string, entry: MealLogEntry, options?: { markSoup?: boolean }) => {
+      updateDailyLog(dateISO, (log) => ({
+        ...log,
+        meals: [...log.meals, entry],
+        waterMl: (log.waterMl || 0) + (entry.waterMl ?? 0),
+        soupDone: options?.markSoup ? true : log.soupDone,
+      }));
+    },
+    [updateDailyLog],
+  );
+
   const removeMealFromDay = useCallback(
     (dateISO: string, mealId: string) => {
       updateDailyLog(dateISO, (log) => {
@@ -856,6 +876,61 @@ export function AppProvider({ children }: { children: ReactNode }) {
     [mutateData],
   );
 
+  const saveBaseFoodItem = useCallback(
+    (item: BaseFoodItem) => {
+      mutateData((prev) => {
+        const exists = prev.baseFoods.some((b) => b.id === item.id);
+        return {
+          ...prev,
+          baseFoods: exists
+            ? prev.baseFoods.map((b) => (b.id === item.id ? item : b))
+            : [item, ...prev.baseFoods],
+        };
+      });
+    },
+    [mutateData],
+  );
+
+  const deleteBaseFoodItem = useCallback(
+    (itemId: string) => {
+      mutateData((prev) => ({
+        ...prev,
+        baseFoods: prev.baseFoods.filter((b) => b.id !== itemId),
+      }));
+    },
+    [mutateData],
+  );
+
+  const importNutritionItems = useCallback(
+    (imported: { foods: FoodItem[]; baseFoods: BaseFoodItem[] }, alsoAddToDateISO?: string) => {
+      mutateData((prev) => {
+        const nextFoods = [...imported.foods, ...prev.foods];
+        const nextBaseFoods = [...imported.baseFoods, ...prev.baseFoods];
+        const nextDailyLogs = { ...prev.dailyLogs };
+
+        if (alsoAddToDateISO && imported.foods.length > 0) {
+          const existing =
+            nextDailyLogs[alsoAddToDateISO] ?? createEmptyDailyLog(alsoAddToDateISO, prev.dayTypes);
+          const addedMeals = imported.foods.map((f) => createMealEntryFromFood(f, 1));
+          const extraWater = addedMeals.reduce((s, m) => s + (m.waterMl ?? 0), 0);
+          nextDailyLogs[alsoAddToDateISO] = {
+            ...existing,
+            meals: [...existing.meals, ...addedMeals],
+            waterMl: (existing.waterMl || 0) + extraWater,
+          };
+        }
+
+        return {
+          ...prev,
+          foods: nextFoods,
+          baseFoods: nextBaseFoods,
+          dailyLogs: nextDailyLogs,
+        };
+      });
+    },
+    [mutateData],
+  );
+
   const saveWorkoutModels = useCallback(
     (models: WorkoutModel[]) => {
       mutateData((prev) => ({
@@ -1015,6 +1090,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         toggleSorenessTag,
         addFoodToDay,
         addQuickMeal,
+        addMealEntry,
         removeMealFromDay,
         updateMealMultiplier,
         copyMealsFromYesterday,
@@ -1036,6 +1112,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
         applyWeekdayCalorieAdjustment,
         saveFoodItem,
         deleteFoodItem,
+        saveBaseFoodItem,
+        deleteBaseFoodItem,
+        importNutritionItems,
         saveWorkoutModels,
         loadDemoDataset,
         clearAllData,
