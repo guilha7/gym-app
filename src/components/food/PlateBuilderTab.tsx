@@ -40,7 +40,11 @@ export function PlateBuilderTab({ baseFoods, onAddPlateToDay }: PlateBuilderTabP
 
   const getFoodCookingState = (food: BaseFoodItem): CookingState | undefined => {
     if (!food.states) return undefined;
-    return cookingStates[food.id] ?? food.defaultState ?? 'cru';
+    const keys = Object.keys(food.states);
+    if (keys.length === 0) return undefined;
+    const chosen = cookingStates[food.id];
+    if (chosen && food.states[chosen]) return chosen;
+    return food.defaultState && food.states[food.defaultState] ? food.defaultState : keys[0];
   };
 
   const setFoodCookingState = (foodId: string, nextState: CookingState) => {
@@ -228,27 +232,27 @@ export function PlateBuilderTab({ baseFoods, onAddPlateToDay }: PlateBuilderTabP
                   </div>
                 </div>
 
-                {/* Toggle Cru / Cozido (para Arroz e Massa) */}
-                {food.states && (
+                {/* Dynamic State / Variant Toggle (Cru/Cozido, Cozinhado/Cru, Ao natural/Em azeite) */}
+                {food.states && Object.keys(food.states).length > 1 && (
                   <div
-                    className="grid grid-cols-2 gap-1 rounded-xl border border-zinc-800 bg-zinc-900 p-1"
+                    className="inline-flex flex-wrap gap-1 rounded-xl border border-zinc-800 bg-zinc-900 p-1"
                     role="group"
-                    aria-label={`Estado de ${food.name}`}
+                    aria-label={`Variante de ${food.name}`}
                   >
-                    {(['cru', 'cozido'] as const).map((st) => {
-                      const isSelected = activeState === st;
+                    {Object.values(food.states).map((variant) => {
+                      const isSelected = activeState === variant.stateKey;
                       return (
                         <button
-                          key={st}
+                          key={variant.stateKey}
                           type="button"
-                          onClick={() => setFoodCookingState(food.id, st)}
+                          onClick={() => setFoodCookingState(food.id, variant.stateKey)}
                           className={`rounded-lg px-2.5 py-1 text-[11px] font-bold transition ${
                             isSelected
                               ? 'bg-emerald-500 text-zinc-950'
                               : 'text-zinc-400 hover:text-zinc-200'
                           }`}
                         >
-                          {food.states![st].label}
+                          {variant.label}
                         </button>
                       );
                     })}

@@ -1,4 +1,4 @@
-import type { ActiveWorkoutState, AppData } from '../types';
+import type { ActiveWorkoutState, AppData, BaseFoodItem, DynamicRecipe, FoodItem } from '../types';
 import { DEFAULT_DAY_TYPES, DEFAULT_PREFERENCES, DEFAULT_PROFILE } from '../data/defaultDayTypes';
 import { DEFAULT_FOODS } from '../data/defaultFoods';
 import { DEFAULT_BASE_FOODS } from '../data/defaultBaseFoods';
@@ -8,12 +8,31 @@ import { DEFAULT_WORKOUT_MODELS } from '../data/defaultWorkouts';
 const DATA_STORAGE_KEY = 'atletapro_app_data_v1';
 const ACTIVE_WORKOUT_KEY = 'atletapro_active_workout_v1';
 
+// Increment whenever default nutritional catalogs receive non-destructive upgrades.
+export const APP_DATA_VERSION = 2;
+
 // Epoch 0 guarantees an untouched brand-new device never looks "newer" than real cloud data.
 export const INITIAL_EPOCH_ISO = '1970-01-01T00:00:00.000Z';
 
+const UPDATED_V2_FOOD_IDS = new Set(['food-bolachas-milho', 'food-bolachas-milho-amendoim']);
+const NEW_V2_FOOD_IDS = new Set([
+  'food-bolachas-milho-meio-pacote',
+  'food-bolachas-milho-pacote',
+  'food-pao-trigo-padaria',
+]);
+
+const UPDATED_V2_BASE_FOOD_IDS = new Set([
+  'base-peito-frango',
+  'base-febras-porco',
+  'base-atum-lata',
+  'base-pao-forma',
+  'base-leite',
+]);
+const NEW_V2_BASE_FOOD_IDS = new Set(['base-tortitas-milho', 'base-pao-padaria']);
+
 export function createInitialAppData(): AppData {
   return {
-    version: 1,
+    version: APP_DATA_VERSION,
     updatedAt: INITIAL_EPOCH_ISO,
     profile: { ...DEFAULT_PROFILE },
     preferences: { ...DEFAULT_PREFERENCES },
@@ -27,6 +46,81 @@ export function createInitialAppData(): AppData {
     workoutSessions: [],
     footballSessions: [],
   };
+}
+
+function migrateFoodsV2(existing: FoodItem[], incomingVersion: number): FoodItem[] {
+  if (incomingVersion >= 2) return existing;
+
+  const defaultById = new Map(DEFAULT_FOODS.map((f) => [f.id, f]));
+
+  // 1. Update corrected built-in items while preserving all custom/imported items intact
+  const migrated = existing.map((item) => {
+    if (UPDATED_V2_FOOD_IDS.has(item.id)) {
+      const updated = defaultById.get(item.id);
+      if (updated) return { ...updated };
+    }
+    return item;
+  });
+
+  // 2. Insert any new built-in v2 items that do not exist yet
+  const existingIds = new Set(migrated.map((f) => f.id));
+  const missingNewFoods = DEFAULT_FOODS.filter(
+    (f) => NEW_V2_FOOD_IDS.has(f.id) && !existingIds.has(f.id),
+  ).map((f) => ({ ...f }));
+
+  if (missingNewFoods.length === 0) return migrated;
+
+  const anchorIdx = migrated.findIndex((f) => f.id === 'food-bolachas-milho-amendoim');
+  if (anchorIdx >= 0) {
+    const out = [...migrated];
+    out.splice(anchorIdx + 1, 0, ...missingNewFoods);
+    return out;
+  }
+  return [...migrated, ...missingNewFoods];
+}
+
+function migrateBaseFoodsV2(existing: BaseFoodItem[], incomingVersion: number): BaseFoodItem[] {
+  if (incomingVersion >= 2) return existing;
+
+  const defaultById = new Map(DEFAULT_BASE_FOODS.map((b) => [b.id, b]));
+
+  // 1. Upgrade corrected built-in base foods (toggles & clearer labels), keeping user custom base foods untouched
+  const migrated = existing.map((item) => {
+    if (UPDATED_V2_BASE_FOOD_IDS.has(item.id)) {
+      const updated = defaultById.get(item.id);
+      if (updated) return structuredClone(updated);
+    }
+    return item;
+  });
+
+  // 2. Insert new built-in v2 base foods if missing
+  const existingIds = new Set(migrated.map((b) => b.id));
+  const missingNewBase = DEFAULT_BASE_FOODS.filter(
+    (b) => NEW_V2_BASE_FOOD_IDS.has(b.id) && !existingIds.has(b.id),
+  ).map((b) => structuredClone(b));
+
+  if (missingNewBase.length === 0) return migrated;
+
+  const anchorIdx = migrated.findIndex((b) => b.id === 'base-pao-forma');
+  if (anchorIdx >= 0) {
+    const out = [...migrated];
+    out.splice(anchorIdx + 1, 0, ...missingNewBase);
+    return out;
+  }
+  return [...migrated, ...missingNewBase];
+}
+
+function migrateRecipesV2(existing: DynamicRecipe[], incomingVersion: number): DynamicRecipe[] {
+  if (incomingVersion >= 2) return existing;
+
+  return existing.map((recipe) => ({
+    ...recipe,
+    ingredients: recipe.ingredients.map((ing) =>
+      ing.baseFoodId === 'base-leite' && ing.name === 'Leite / Bebida vegetal'
+        ? { ...ing, name: 'Leite meio-gordo' }
+        : ing,
+    ),
+  }));
 }
 
 export function loadLocalAppData(): AppData {
@@ -72,22 +166,39 @@ export function saveActiveWorkout(state: ActiveWorkoutState | null): void {
 
 export function normalizeAppData(raw: Partial<AppData>): AppData {
   const base = createInitialAppData();
+  const incomingVersion = typeof raw.version === 'number' ? raw.version : 1;
+
+  const foods =
+    Array.isArray(raw.foods) && raw.foods.length > 0
+      ? migrateFoodsV2(raw.foods, incomingVersion)
+      : base.foods;
+
+  const baseFoods =
+    Array.isArray(raw.baseFoods) && raw.baseFoods.length > 0
+      ? migrateBaseFoodsV2(raw.baseFoods, incomingVersion)
+      : base.baseFoods;
+
+  const recipes =
+    Array.isArray(raw.recipes) && raw.recipes.length > 0
+      ? migrateRecipesV2(raw.recipes, incomingVersion)
+      : base.recipes;
+
   return {
-    version: raw.version ?? base.version,
+    version: Math.max(incomingVersion, APP_DATA_VERSION),
     updatedAt: raw.updatedAt ?? INITIAL_EPOCH_ISO,
     profile: { ...base.profile, ...(raw.profile ?? {}) },
     preferences: { ...base.preferences, ...(raw.preferences ?? {}) },
     dayTypes:
       Array.isArray(raw.dayTypes) && raw.dayTypes.length > 0 ? raw.dayTypes : base.dayTypes,
-    foods: Array.isArray(raw.foods) && raw.foods.length > 0 ? raw.foods : base.foods,
-    baseFoods:
-      Array.isArray(raw.baseFoods) && raw.baseFoods.length > 0 ? raw.baseFoods : base.baseFoods,
-    recipes: Array.isArray(raw.recipes) && raw.recipes.length > 0 ? raw.recipes : base.recipes,
+    foods,
+    baseFoods,
+    recipes,
     workoutModels:
       Array.isArray(raw.workoutModels) && raw.workoutModels.length > 0
         ? raw.workoutModels
         : base.workoutModels,
-    exerciseNotes: raw.exerciseNotes && typeof raw.exerciseNotes === 'object' ? raw.exerciseNotes : {},
+    exerciseNotes:
+      raw.exerciseNotes && typeof raw.exerciseNotes === 'object' ? raw.exerciseNotes : {},
     dailyLogs: raw.dailyLogs && typeof raw.dailyLogs === 'object' ? raw.dailyLogs : {},
     workoutSessions: Array.isArray(raw.workoutSessions) ? raw.workoutSessions : [],
     footballSessions: Array.isArray(raw.footballSessions) ? raw.footballSessions : [],

@@ -86,7 +86,7 @@ export function sumMacros(list: MacroProfile[]): MacroProfile {
 
 /**
  * Resolves the active perBase macros and presets for a BaseFoodItem,
- * honoring Cru / Cozido state when available.
+ * honoring any state/variant toggle (e.g. Cru/Cozido, Cozinhado/Cru, Ao natural/Em azeite).
  */
 export function resolveBaseFoodVariant(
   food: BaseFoodItem,
@@ -98,14 +98,17 @@ export function resolveBaseFoodVariant(
   presets: BaseFoodPreset[];
 } {
   if (food.states) {
-    const key: CookingState = cookingState ?? food.defaultState ?? 'cru';
-    const variant = food.states[key] ?? food.states.cru;
-    return {
-      effectiveState: variant.stateKey,
-      stateLabel: variant.label,
-      perBase: variant.perBase,
-      presets: variant.presets,
-    };
+    const keys = Object.keys(food.states);
+    if (keys.length > 0) {
+      const requestedKey = cookingState ?? food.defaultState ?? keys[0];
+      const variant = food.states[requestedKey] ?? food.states[food.defaultState ?? keys[0]] ?? food.states[keys[0]];
+      return {
+        effectiveState: variant.stateKey,
+        stateLabel: variant.label,
+        perBase: variant.perBase,
+        presets: variant.presets,
+      };
+    }
   }
   return {
     perBase: food.perBase,

@@ -4,7 +4,7 @@ export type FoodCategory = 'principais' | 'lanches' | 'pais';
 
 export type BaseFoodGroup = 'proteinas' | 'hidratos' | 'outros';
 export type BaseFoodUnitMode = 'grams' | 'ml' | 'units';
-export type CookingState = 'cru' | 'cozido';
+export type CookingState = string;
 
 export interface MacroProfile {
   calories: number;
@@ -39,10 +39,7 @@ export interface BaseFoodItem {
   perBase: MacroProfile;
   presets: BaseFoodPreset[];
   defaultState?: CookingState;
-  states?: {
-    cru: BaseFoodStateVariant;
-    cozido: BaseFoodStateVariant;
-  };
+  states?: Record<string, BaseFoodStateVariant>;
   isSoup?: boolean;
   notes?: string;
 }

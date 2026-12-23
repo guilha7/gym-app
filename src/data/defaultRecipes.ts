@@ -11,7 +11,7 @@ export const DEFAULT_RECIPES: DynamicRecipe[] = [
       {
         id: 'ing-leite',
         baseFoodId: 'base-leite',
-        name: 'Leite / Bebida vegetal',
+        name: 'Leite meio-gordo',
         unitMode: 'ml',
         unitLabel: 'ml',
         perBase: {
@@ -166,7 +166,7 @@ export const DEFAULT_RECIPES: DynamicRecipe[] = [
       {
         id: 'ing-taca-leite',
         baseFoodId: 'base-leite',
-        name: 'Leite / Bebida vegetal',
+        name: 'Leite meio-gordo',
         unitMode: 'ml',
         unitLabel: 'ml',
         perBase: {

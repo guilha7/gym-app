@@ -171,6 +171,7 @@ export async function pushAppDataToSupabase(user: User, data: AppData): Promise<
       profile: data.profile,
       preferences: {
         ...data.preferences,
+        _dataVersion: data.version,
         _baseFoods: data.baseFoods,
         _recipes: data.recipes,
       },
@@ -249,10 +250,10 @@ export async function pullAppDataFromSupabase(user: User): Promise<AppData | nul
       : new Date().toISOString();
 
   const rawPrefs = (cfgRes.data?.preferences ?? {}) as Record<string, unknown>;
-  const { _baseFoods, _recipes, ...cleanPreferences } = rawPrefs;
+  const { _dataVersion, _baseFoods, _recipes, ...cleanPreferences } = rawPrefs;
 
   return normalizeAppData({
-    version: 1,
+    version: typeof _dataVersion === 'number' ? _dataVersion : 1,
     updatedAt: latestTs,
     profile: cfgRes.data?.profile,
     preferences: cleanPreferences as Partial<AppData['preferences']> as AppData['preferences'],

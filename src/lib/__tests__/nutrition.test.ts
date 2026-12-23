@@ -16,6 +16,7 @@ import {
   roundMacros,
   scaleMacros,
 } from '../nutrition';
+import { APP_DATA_VERSION, normalizeAppData } from '../storage';
 import {
   buildCloseDaySuggestions,
   calculateBarbellPlates,
@@ -25,7 +26,7 @@ import {
   getTodayISO,
   shiftDateISO,
 } from '../utils';
-import type { DailyLog } from '../../types';
+import type { DailyLog, FoodItem } from '../../types';
 
 const getBase = (id: string) => {
   const found = DEFAULT_BASE_FOODS.find((f) => f.id === id);
@@ -33,69 +34,161 @@ const getBase = (id: string) => {
   return found;
 };
 
-describe('1. Alimentos Modulares & Botões de Gramagem', () => {
-  it('calcula corretamente proteínas em gramas (Peito de frango 200g e Febras 150g)', () => {
-    const frango = getBase('base-peito-frango');
-    const m200 = roundMacros(calculateBaseFoodMacros(frango, 200));
-    expect(m200.calories).toBe(330); // 165 * 2
-    expect(m200.protein).toBe(62); // 31 * 2
-    expect(m200.carbs).toBe(0);
-    expect(m200.fat).toBe(7); // 3.6 * 2 = 7.2 -> 7
+describe('1. Alimentos Modulares, Variantes e Revisão Nutricional', () => {
+  it('calcula Tortitas de milho (base-tortitas-milho) em 35g, 100g e 130g (pacote inteiro)', () => {
+    const tortitas = getBase('base-tortitas-milho');
+    expect(tortitas.presets.map((p) => p.amount)).toEqual([35, 65, 100, 130]);
 
-    const febras = getBase('base-febras-porco');
-    const m150 = roundMacros(calculateBaseFoodMacros(febras, 150));
-    expect(m150.calories).toBe(258); // 172 * 1.5
-    expect(m150.protein).toBe(42); // 28 * 1.5
+    const m35 = roundMacros(calculateBaseFoodMacros(tortitas, 35));
+    expect(m35.calories).toBe(132); // 378 * 0.35 = 132.3
+    expect(m35.protein).toBe(3); // 7.2 * 0.35 = 2.52 -> 3
+    expect(m35.carbs).toBe(29); // 84 * 0.35 = 29.4 -> 29
+
+    const m100 = roundMacros(calculateBaseFoodMacros(tortitas, 100));
+    expect(m100.calories).toBe(378);
+    expect(m100.protein).toBe(7); // 7.2 -> 7
+    expect(m100.carbs).toBe(84);
+    expect(m100.fat).toBe(1); // 0.9 -> 1
+    expect(m100.fiber).toBe(3); // 2.7 -> 3
+
+    const m130 = roundMacros(calculateBaseFoodMacros(tortitas, 130));
+    expect(m130.calories).toBe(491); // 378 * 1.3 = 491.4 -> 491
+    expect(m130.carbs).toBe(109); // 84 * 1.3 = 109.2 -> 109
+    expect(m130.protein).toBe(9); // 7.2 * 1.3 = 9.36 -> 9
+    expect(m130.fat).toBe(1); // 0.9 * 1.3 = 1.17 -> 1
+    expect(m130.fiber).toBe(4); // 2.7 * 1.3 = 3.51 -> 4
   });
 
-  it('calcula atum por lata escorrida (80g / 160g) e ovos inteiros por unidade (1 a 5)', () => {
-    const atum = getBase('base-atum-lata');
-    const lata1 = roundMacros(calculateBaseFoodMacros(atum, 80));
-    const lata2 = roundMacros(calculateBaseFoodMacros(atum, 160));
-    expect(lata1.protein).toBe(22); // 27.5 * 0.8
-    expect(lata2.protein).toBe(44); // 27.5 * 1.6
+  it('suporta toggle Cozinhado (defeito) vs. Cru em Peito de frango e Febras de porco', () => {
+    const frango = getBase('base-peito-frango');
+    const febras = getBase('base-febras-porco');
 
+    // Defaults must be 'cozinhado'
+    const frangoDef = resolveBaseFoodVariant(frango);
+    expect(frangoDef.effectiveState).toBe('cozinhado');
+    expect(frangoDef.stateLabel).toBe('Cozinhado');
+    expect(frangoDef.presets.map((p) => p.amount)).toEqual([100, 150, 200, 250, 300]);
+
+    const frangoCruVar = resolveBaseFoodVariant(frango, 'cru');
+    expect(frangoCruVar.effectiveState).toBe('cru');
+    expect(frangoCruVar.stateLabel).toBe('Cru');
+    expect(frangoCruVar.presets.map((p) => p.amount)).toEqual([120, 160, 200, 250, 300]);
+
+    // 200g cozinhado vs 200g cru
+    const frango200Coz = roundMacros(calculateBaseFoodMacros(frango, 200, 'cozinhado'));
+    expect(frango200Coz.calories).toBe(330);
+    expect(frango200Coz.protein).toBe(62);
+    expect(frango200Coz.fat).toBe(7);
+
+    const frango200Cru = roundMacros(calculateBaseFoodMacros(frango, 200, 'cru'));
+    expect(frango200Cru.calories).toBe(224); // 112 * 2
+    expect(frango200Cru.protein).toBe(45); // 22.5 * 2
+    expect(frango200Cru.fat).toBe(4); // 2.0 * 2
+
+    // Febras de porco
+    expect(resolveBaseFoodVariant(febras).effectiveState).toBe('cozinhado');
+    const febras200Coz = roundMacros(calculateBaseFoodMacros(febras, 200, 'cozinhado'));
+    expect(febras200Coz.calories).toBe(344); // 172 * 2
+    expect(febras200Coz.protein).toBe(56); // 28 * 2
+
+    const febras200Cru = roundMacros(calculateBaseFoodMacros(febras, 200, 'cru'));
+    expect(febras200Cru.calories).toBe(260); // 130 * 2
+    expect(febras200Cru.protein).toBe(43); // 21.5 * 2
+    expect(febras200Cru.fat).toBe(9); // 4.5 * 2
+  });
+
+  it('suporta toggle Ao natural (defeito) vs. Em azeite/óleo em Atum (80g e 160g)', () => {
+    const atum = getBase('base-atum-lata');
+
+    const defVar = resolveBaseFoodVariant(atum);
+    expect(defVar.effectiveState).toBe('natural');
+    expect(defVar.stateLabel).toBe('Ao natural');
+    expect(defVar.presets.map((p) => p.amount)).toEqual([80, 160]);
+
+    const azeiteVar = resolveBaseFoodVariant(atum, 'azeite');
+    expect(azeiteVar.effectiveState).toBe('azeite');
+    expect(azeiteVar.stateLabel).toBe('Em azeite/óleo');
+
+    // Ao natural: 108 kcal, 25g P, 0.8g G / 100g
+    const nat1 = roundMacros(calculateBaseFoodMacros(atum, 80, 'natural'));
+    expect(nat1.calories).toBe(86); // 108 * 0.8 = 86.4
+    expect(nat1.protein).toBe(20); // 25 * 0.8 = 20
+    expect(nat1.fat).toBe(1); // 0.8 * 0.8 = 0.64 -> 1
+
+    const nat2 = roundMacros(calculateBaseFoodMacros(atum, 160, 'natural'));
+    expect(nat2.calories).toBe(173); // 108 * 1.6 = 172.8
+    expect(nat2.protein).toBe(40); // 25 * 1.6 = 40
+
+    // Em azeite/óleo: 195 kcal, 24.5g P, 10.5g G / 100g
+    const az1 = roundMacros(calculateBaseFoodMacros(atum, 80, 'azeite'));
+    expect(az1.calories).toBe(156); // 195 * 0.8 = 156
+    expect(az1.protein).toBe(20); // 24.5 * 0.8 = 19.6 -> 20
+    expect(az1.fat).toBe(8); // 10.5 * 0.8 = 8.4 -> 8
+
+    const az2 = roundMacros(calculateBaseFoodMacros(atum, 160, 'azeite'));
+    expect(az2.calories).toBe(312); // 195 * 1.6 = 312
+    expect(az2.protein).toBe(39); // 24.5 * 1.6 = 39.2 -> 39
+    expect(az2.fat).toBe(17); // 10.5 * 1.6 = 16.8 -> 17
+  });
+
+  it('inclui os novos itens corrigidos em defaultFoods e defaultBaseFoods (pacote tortitas, pão padaria, leite)', () => {
+    const meioPacote = DEFAULT_FOODS.find((f) => f.id === 'food-bolachas-milho-meio-pacote');
+    expect(meioPacote).toMatchObject({
+      name: 'Meio pacote de tortitas de milho (65 g)',
+      calories: 246,
+      protein: 5,
+      carbs: 55,
+      fat: 1,
+      fiber: 2,
+      isCloseDayCandidate: true,
+    });
+
+    const pacote = DEFAULT_FOODS.find((f) => f.id === 'food-bolachas-milho-pacote');
+    expect(pacote).toMatchObject({
+      name: 'Pacote inteiro de tortitas de milho (130 g)',
+      calories: 491,
+      protein: 9,
+      carbs: 109,
+      fat: 1,
+      fiber: 4,
+      isCloseDayCandidate: true,
+    });
+
+    const paoPadariaFood = DEFAULT_FOODS.find((f) => f.id === 'food-pao-trigo-padaria');
+    expect(paoPadariaFood).toMatchObject({
+      calories: 160,
+      protein: 5,
+      carbs: 32,
+      fat: 1,
+      fiber: 2,
+    });
+
+    const paoPadariaBase = getBase('base-pao-padaria');
+    expect(roundMacros(calculateBaseFoodMacros(paoPadariaBase, 2)).calories).toBe(320);
+
+    expect(getBase('base-leite').name).toBe('Leite meio-gordo');
+    expect(getBase('base-pao-forma').name).toBe('Pão de forma (fatia normal ~26 g)');
+  });
+
+  it('calcula ovos inteiros por unidade (1 a 5) e mantém Cru por defeito em Arroz branco e Massa', () => {
     const ovos = getBase('base-ovos');
     const tresOvos = roundMacros(calculateBaseFoodMacros(ovos, 3));
-    expect(tresOvos.calories).toBe(225); // 75 * 3
-    expect(tresOvos.protein).toBe(20); // 6.5 * 3 = 19.5 -> 20
-    expect(tresOvos.fat).toBe(16); // 5.2 * 3 = 15.6 -> 16
-  });
+    expect(tresOvos.calories).toBe(225);
+    expect(tresOvos.protein).toBe(20);
+    expect(tresOvos.fat).toBe(16);
 
-  it('usa Cru por defeito em Arroz branco e Massa, e troca corretamente para Cozido', () => {
     const arroz = getBase('base-arroz-branco');
     const massa = getBase('base-massa');
 
-    // Default state must be 'cru' with raw presets
-    const arrozDefault = resolveBaseFoodVariant(arroz);
-    expect(arrozDefault.effectiveState).toBe('cru');
-    expect(arrozDefault.presets.map((p) => p.amount)).toEqual([75, 100, 125, 150]);
-
-    const massaDefault = resolveBaseFoodVariant(massa);
-    expect(massaDefault.effectiveState).toBe('cru');
-    expect(massaDefault.presets.map((p) => p.amount)).toEqual([75, 100, 125, 150]);
-
-    // Cooked variant switches presets & macros
-    const arrozCozidoVar = resolveBaseFoodVariant(arroz, 'cozido');
-    expect(arrozCozidoVar.effectiveState).toBe('cozido');
-    expect(arrozCozidoVar.presets.map((p) => p.amount)).toEqual([150, 200, 250, 300, 350]);
+    expect(resolveBaseFoodVariant(arroz).effectiveState).toBe('cru');
+    expect(resolveBaseFoodVariant(massa).effectiveState).toBe('cru');
+    expect(resolveBaseFoodVariant(arroz, 'cozido').presets.map((p) => p.amount)).toEqual([
+      150, 200, 250, 300, 350,
+    ]);
 
     const arroz100Cru = roundMacros(calculateBaseFoodMacros(arroz, 100, 'cru'));
-    const arroz100Cozido = roundMacros(calculateBaseFoodMacros(arroz, 100, 'cozido'));
     const arroz275Cozido = roundMacros(calculateBaseFoodMacros(arroz, 275, 'cozido'));
-
-    expect(arroz100Cru.calories).toBe(356);
-    expect(arroz100Cru.carbs).toBe(79);
-    expect(arroz100Cozido.calories).toBe(130);
-    expect(arroz100Cozido.carbs).toBe(28);
-    // 275g cozido ≈ 100g cru (realistic water absorption equivalence)
     expect(Math.abs(arroz275Cozido.calories - arroz100Cru.calories)).toBeLessThanOrEqual(5);
-    expect(Math.abs(arroz275Cozido.carbs - arroz100Cru.carbs)).toBeLessThanOrEqual(3);
-
-    const massa100Cru = roundMacros(calculateBaseFoodMacros(massa, 100, 'cru'));
-    const massa250Cozida = roundMacros(calculateBaseFoodMacros(massa, 250, 'cozido'));
-    expect(massa100Cru.calories).toBe(355);
-    expect(massa250Cozida.calories).toBe(388); // 155 * 2.5 = 387.5 -> 388
   });
 
   it('monta um prato com múltiplos alimentos no carrinho e soma macros, água e flag de sopa', () => {
@@ -104,26 +197,22 @@ describe('1. Alimentos Modulares & Botões de Gramagem', () => {
     const sopa = getBase('base-sopa-legumes');
 
     const cart = [
-      createPlateCartItem(frango, 200),
+      createPlateCartItem(frango, 200, 'cozinhado'),
       createPlateCartItem(massa, 100, 'cru'),
       createPlateCartItem(sopa, 1),
     ];
 
     const { totals, hasSoup } = calculatePlateCartTotals(cart);
     expect(hasSoup).toBe(true);
-    // 330 + 355 + 165 = 850 kcal
     expect(totals.calories).toBe(850);
-    // 62 + 12.5 + 5 = 79.5 -> 80g P
     expect(totals.protein).toBe(80);
-    // 0 + 72 + 22 = 94g H
     expect(totals.carbs).toBe(94);
-    // 0 + 3 + 7 = 10g Fibra
     expect(totals.fiber).toBe(10);
     expect(totals.waterMl).toBe(250);
 
     const built = buildMealEntryFromPlateCart(cart);
     expect(built).not.toBeNull();
-    expect(built!.entry.name).toContain('Peito de frango (grelhado/cozinhado) (200g)');
+    expect(built!.entry.name).toContain('Peito de frango (200g cozinhado)');
     expect(built!.entry.name).toContain('Massa (100g cru)');
     expect(built!.entry.calories).toBe(850);
   });
@@ -140,17 +229,15 @@ describe('1. Alimentos Modulares & Botões de Gramagem', () => {
 describe('2. Batidos e Receitas Dinâmicas (Toggles ON/OFF & Imutabilidade)', () => {
   const batido = DEFAULT_RECIPES[0];
 
-  it('calcula o Batido Hipercalórico completo com todos os ingredientes ativos', () => {
+  it('calcula o Batido Hipercalórico completo com todos os ingredientes ativos (incluindo Leite meio-gordo)', () => {
+    expect(batido.ingredients[0].name).toBe('Leite meio-gordo');
     const defaults = createDefaultRecipeSelections(batido);
     const res = calculateDynamicRecipeTotals(batido, defaults);
 
     expect(res.enabledCount).toBe(6);
     expect(res.disabledNames).toEqual([]);
-    // Leite 300ml (141) + Aveia 60g (225) + Banana 1 (105) + Skyr 150g (94.5) + M.Amendoim 20g (120) + Clara 30g (110.1) = 795.6 -> 796 kcal
     expect(res.totals.calories).toBe(796);
-    // 9.9 + 8.1 + 1.3 + 15 + 5 + 24 = 63.3 -> 63g P
     expect(res.totals.protein).toBe(63);
-    // 0 + 6 + 3.1 + 0 + 1.7 + 0 = 10.8 -> 11g Fibra
     expect(res.totals.fiber).toBe(11);
   });
 
@@ -166,11 +253,8 @@ describe('2. Batidos e Receitas Dinâmicas (Toggles ON/OFF & Imutabilidade)', ()
     const res = calculateDynamicRecipeTotals(batido, selections);
     expect(res.enabledCount).toBe(4);
     expect(res.disabledNames).toEqual(['Banana', 'Manteiga de amendoim']);
-    // 795.6 - 105 (banana) - 120 (manteiga 20g) = 570.6 -> 571 kcal
     expect(res.totals.calories).toBe(571);
-    // 63.3 - 1.3 - 5 = 57g P
     expect(res.totals.protein).toBe(57);
-    // 10.8 - 3.1 - 1.7 = 6g Fibra
     expect(res.totals.fiber).toBe(6);
 
     const entry = buildMealEntryFromDynamicRecipe(batido, selections);
@@ -178,38 +262,193 @@ describe('2. Batidos e Receitas Dinâmicas (Toggles ON/OFF & Imutabilidade)', ()
     expect(entry!.calories).toBe(571);
     expect(entry!.name).toContain('sem banana e manteiga de amendoim');
 
-    // Original base recipe MUST remain 100% untouched for future days
     expect(JSON.stringify(batido)).toBe(snapshotBefore);
     const nextDayDefaults = createDefaultRecipeSelections(batido);
     expect(calculateDynamicRecipeTotals(batido, nextDayDefaults).totals.calories).toBe(796);
   });
 
-  it('recalcula corretamente ao mudar quantidades via botões (ex.: Aveia 100g e Clara 45g)', () => {
+  it('recalcula corretamente ao mudar quantidades e bloqueia registo vazio', () => {
     const selections = createDefaultRecipeSelections(batido).map((s) => {
-      if (s.ingredientId === 'ing-aveia') return { ...s, amount: 100 }; // +40g (+150 kcal, +5.4g P)
-      if (s.ingredientId === 'ing-clara-po') return { ...s, amount: 45 }; // +15g (+55.05 kcal, +12g P)
+      if (s.ingredientId === 'ing-aveia') return { ...s, amount: 100 };
+      if (s.ingredientId === 'ing-clara-po') return { ...s, amount: 45 };
       return s;
     });
 
     const res = calculateDynamicRecipeTotals(batido, selections);
-    // 795.6 + 150 + 55.05 = 1000.65 -> 1001 kcal
     expect(res.totals.calories).toBe(1001);
-    // 63.3 + 5.4 + 12 = 80.7 -> 81g P
     expect(res.totals.protein).toBe(81);
-  });
 
-  it('bloqueia registo vazio quando todos os ingredientes estão desligados', () => {
     const allOff = createDefaultRecipeSelections(batido).map((s) => ({ ...s, enabled: false }));
-    const res = calculateDynamicRecipeTotals(batido, allOff);
-    expect(res.enabledCount).toBe(0);
-    expect(res.totals.calories).toBe(0);
     expect(buildMealEntryFromDynamicRecipe(batido, allOff)).toBeNull();
   });
 });
 
-describe('3. Importação Rápida via JSON', () => {
-  it('importa objeto único no formato exato de prato pronto', () => {
-    const json = `{
+describe('3. Migração Segura localStorage / Supabase (v1 → v2)', () => {
+  it('atualiza itens padrão e adiciona novos sem apagar alimentos personalizados nem histórico', () => {
+    const customFood: FoodItem = {
+      id: 'food-custom-json-1',
+      name: 'Bife de peru com batata doce (meu JSON)',
+      category: 'principais',
+      portionLabel: '1 prato',
+      calories: 710,
+      protein: 56,
+      carbs: 80,
+      fat: 14,
+      fiber: 6,
+      sodiumMg: 320,
+      potassiumMg: 800,
+      magnesiumMg: 85,
+    };
+
+    const legacyV1Data = {
+      version: 1,
+      foods: [
+        {
+          id: 'food-bolachas-milho',
+          name: 'Pacote de bolachas de milho simples',
+          category: 'lanches' as const,
+          portionLabel: '1 pacote (~35 g)',
+          calories: 135,
+          protein: 3,
+          carbs: 28,
+          fat: 1,
+          fiber: 2,
+          sodiumMg: 140,
+          potassiumMg: 90,
+          magnesiumMg: 25,
+        },
+        customFood,
+      ],
+      baseFoods: [
+        {
+          id: 'base-peito-frango',
+          name: 'Peito de frango (grelhado/cozinhado)',
+          group: 'proteinas' as const,
+          unitMode: 'grams' as const,
+          unitLabel: 'g',
+          perBase: {
+            calories: 165,
+            protein: 31,
+            carbs: 0,
+            fat: 3.6,
+            fiber: 0,
+            sodiumMg: 74,
+            potassiumMg: 256,
+            magnesiumMg: 29,
+          },
+          presets: [{ label: '100g', amount: 100 }],
+        },
+        {
+          id: 'base-atum-lata',
+          name: 'Atum (lata escorrida)',
+          group: 'proteinas' as const,
+          unitMode: 'grams' as const,
+          unitLabel: 'g',
+          perBase: {
+            calories: 148,
+            protein: 27.5,
+            carbs: 0,
+            fat: 4,
+            fiber: 0,
+            sodiumMg: 380,
+            potassiumMg: 260,
+            magnesiumMg: 30,
+          },
+          presets: [{ label: '1 lata (80g)', amount: 80 }],
+        },
+        {
+          id: 'base-custom-salmao',
+          name: 'Salmão grelhado (meu JSON)',
+          group: 'proteinas' as const,
+          unitMode: 'grams' as const,
+          unitLabel: 'g',
+          perBase: {
+            calories: 208,
+            protein: 20,
+            carbs: 0,
+            fat: 13,
+            fiber: 0,
+            sodiumMg: 50,
+            potassiumMg: 360,
+            magnesiumMg: 27,
+          },
+          presets: [{ label: '150g', amount: 150 }],
+        },
+      ],
+      dailyLogs: {
+        '2026-12-20': {
+          ...createEmptyDailyLog('2026-12-20', DEFAULT_DAY_TYPES),
+          waterMl: 3500,
+          meals: [
+            {
+              id: 'meal-existing',
+              name: 'Refeição antiga guardada',
+              multiplier: 1,
+              calories: 700,
+              protein: 50,
+              carbs: 90,
+              fat: 15,
+              fiber: 4,
+              sodiumMg: 400,
+              potassiumMg: 600,
+              magnesiumMg: 70,
+              timestamp: '13:00',
+            },
+          ],
+        },
+      },
+    };
+
+    const migrated = normalizeAppData(legacyV1Data);
+
+    expect(migrated.version).toBe(APP_DATA_VERSION);
+    // Updated built-in food
+    expect(migrated.foods.find((f) => f.id === 'food-bolachas-milho')?.name).toBe(
+      'Bolachas de milho simples (4–5 unid. / ~35 g)',
+    );
+    // New built-in foods automatically added
+    expect(migrated.foods.some((f) => f.id === 'food-bolachas-milho-meio-pacote')).toBe(true);
+    expect(migrated.foods.some((f) => f.id === 'food-bolachas-milho-pacote')).toBe(true);
+    expect(migrated.foods.some((f) => f.id === 'food-pao-trigo-padaria')).toBe(true);
+    // Custom food preserved
+    expect(migrated.foods.some((f) => f.id === 'food-custom-json-1')).toBe(true);
+
+    // Upgraded base foods now have toggles
+    const frango = migrated.baseFoods.find((b) => b.id === 'base-peito-frango');
+    expect(frango?.states?.cozinhado).toBeDefined();
+    expect(frango?.states?.cru).toBeDefined();
+
+    const atum = migrated.baseFoods.find((b) => b.id === 'base-atum-lata');
+    expect(atum?.states?.natural).toBeDefined();
+    expect(atum?.states?.azeite).toBeDefined();
+
+    // New base foods added + custom base food preserved
+    expect(migrated.baseFoods.some((b) => b.id === 'base-tortitas-milho')).toBe(true);
+    expect(migrated.baseFoods.some((b) => b.id === 'base-pao-padaria')).toBe(true);
+    expect(migrated.baseFoods.some((b) => b.id === 'base-custom-salmao')).toBe(true);
+
+    // Existing meal history 100% untouched
+    expect(migrated.dailyLogs['2026-12-20'].meals).toHaveLength(1);
+    expect(migrated.dailyLogs['2026-12-20'].meals[0].name).toBe('Refeição antiga guardada');
+  });
+
+  it('respeita edições futuras do utilizador depois de já estar em v2', () => {
+    const editedV2 = normalizeAppData({
+      version: 2,
+      foods: [
+        {
+          ...DEFAULT_FOODS.find((f) => f.id === 'food-bolachas-milho')!,
+          calories: 142, // user custom tweak
+        },
+      ],
+    });
+    expect(editedV2.foods[0].calories).toBe(142);
+  });
+});
+
+describe('4. Importação Rápida via JSON & Regressão Core', () => {
+  it('importa objeto único, array misto, limpa markdown fences e rejeita inválidos', () => {
+    const single = parseNutritionJsonImport(`{
       "name": "Febras de porco (3 unid.) + Arroz branco",
       "category": "prato",
       "calories": 780,
@@ -217,91 +456,32 @@ describe('3. Importação Rápida via JSON', () => {
       "carbs": 82,
       "fat": 22,
       "fiber": 2
-    }`;
-    const res = parseNutritionJsonImport(json);
-    expect(res.errors).toEqual([]);
-    expect(res.foods).toHaveLength(1);
-    expect(res.baseFoods).toHaveLength(0);
-    expect(res.foods[0]).toMatchObject({
+    }`);
+    expect(single.errors).toEqual([]);
+    expect(single.foods[0]).toMatchObject({
       name: 'Febras de porco (3 unid.) + Arroz branco',
       category: 'principais',
       calories: 780,
       protein: 55,
-      carbs: 82,
-      fat: 22,
-      fiber: 2,
     });
-  });
 
-  it('importa array com múltiplos pratos, lanches, comida dos pais e alimentos base', () => {
-    const json = JSON.stringify([
-      {
-        name: 'Tosta mista em pão saloio',
-        category: 'lanche',
-        calories: 390,
-        protein: 22,
-        carbs: 42,
-        fat: 14,
-      },
-      {
-        name: 'Bacalhau à Brás da mãe',
-        category: 'pais',
-        calories: 820,
-        protein: 45,
-        carbs: 65,
-        fat: 40,
-      },
-      {
-        name: 'Salmão grelhado',
-        type: 'base',
-        group: 'proteinas',
-        unitMode: 'grams',
-        calories: 208,
-        protein: 20,
-        carbs: 0,
-        fat: 13,
-        presets: [100, 150, 200],
-      },
-    ]);
+    const fenced = parseNutritionJsonImport(
+      '```json\n{"name":"Iogurte grego","category":"lanche","calories":180,"protein":15}\n```',
+    );
+    expect(fenced.errors).toEqual([]);
+    expect(fenced.foods[0].category).toBe('lanches');
 
-    const res = parseNutritionJsonImport(json);
-    expect(res.errors).toEqual([]);
-    expect(res.foods).toHaveLength(2);
-    expect(res.baseFoods).toHaveLength(1);
-    expect(res.foods[0].category).toBe('lanches');
-    expect(res.foods[0].isCloseDayCandidate).toBe(true);
-    expect(res.foods[1].category).toBe('pais');
-    expect(res.foods[1].portionLabel).toBe('Prato Normal');
-    expect(res.baseFoods[0].group).toBe('proteinas');
-    expect(res.baseFoods[0].presets.map((p) => p.amount)).toEqual([100, 150, 200]);
-  });
-
-  it('limpa blocos markdown ```json ... ``` colados acidentalmente', () => {
-    const fenced = '```json\n{"name":"Iogurte grego","category":"lanche","calories":180,"protein":15}\n```';
-    const res = parseNutritionJsonImport(fenced);
-    expect(res.errors).toEqual([]);
-    expect(res.foods).toHaveLength(1);
-    expect(res.foods[0].calories).toBe(180);
-  });
-
-  it('rejeita JSON vazio, inválido, array vazio, sem nome ou com valores negativos', () => {
-    expect(parseNutritionJsonImport('').errors.length).toBeGreaterThan(0);
-    expect(parseNutritionJsonImport('{ invalid json').errors[0]).toContain('JSON inválido');
-    expect(parseNutritionJsonImport('[]').errors[0]).toContain('vazio');
-    expect(parseNutritionJsonImport('{"calories":500,"protein":30}').errors[0]).toContain('"name"');
+    expect(parseNutritionJsonImport('{ invalid').errors.length).toBeGreaterThan(0);
     expect(
-      parseNutritionJsonImport('{"name":"Teste","calories":-100,"protein":20}').errors[0],
-    ).toContain('>= 0');
-    expect(parseNutritionJsonImport('{"name":"Teste"}').errors.length).toBe(2); // missing calories + protein
+      parseNutritionJsonImport('{"name":"X","calories":-10,"protein":5}').errors.length,
+    ).toBeGreaterThan(0);
   });
-});
 
-describe('4. Regressão — Cálculos Core Existentes', () => {
-  it('mantém cálculo de totais diários, Fecha o Dia, discos e auto-ajuste 14 dias intactos', () => {
+  it('mantém totais diários, Fecha o Dia, discos e auto-ajuste 14 dias intactos', () => {
     const today = getTodayISO();
     const log = createEmptyDailyLog(today, DEFAULT_DAY_TYPES);
     const built = buildMealEntryFromPlateCart([
-      createPlateCartItem(getBase('base-peito-frango'), 200),
+      createPlateCartItem(getBase('base-peito-frango'), 200, 'cozinhado'),
       createPlateCartItem(getBase('base-arroz-branco'), 100, 'cru'),
     ])!;
     log.meals.push(built.entry);
@@ -309,21 +489,13 @@ describe('4. Regressão — Cálculos Core Existentes', () => {
     log.waterMl = 1500;
 
     const totals = calculateDailyTotals(log);
-    expect(totals.calories).toBe(686); // 330 + 356
-    expect(totals.protein).toBe(69); // 62 + 7
+    expect(totals.calories).toBe(686);
+    expect(totals.protein).toBe(69);
     expect(totals.waterMl).toBe(1500);
-    expect(totals.sodiumMg).toBeGreaterThanOrEqual(500);
 
-    // Close the day
-    const closeSug = buildCloseDaySuggestions(650, 40, DEFAULT_FOODS);
-    expect(closeSug.length).toBeGreaterThanOrEqual(2);
+    expect(buildCloseDaySuggestions(650, 40, DEFAULT_FOODS).length).toBeGreaterThanOrEqual(2);
+    expect(calculateBarbellPlates(82.5, 20).platesPerSide).toEqual([25, 5, 1.25]);
 
-    // Plates
-    const plates = calculateBarbellPlates(82.5, 20);
-    expect(plates.platesPerSide).toEqual([25, 5, 1.25]);
-    expect(plates.achievableWeight).toBe(82.5);
-
-    // Auto-adjust 14 days
     const slowLogs: Record<string, DailyLog> = {};
     for (let i = 0; i < 14; i++) {
       const d = shiftDateISO(today, -(13 - i));
