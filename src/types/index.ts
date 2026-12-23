@@ -57,6 +57,7 @@ export interface RecipeIngredient {
   id: string;
   baseFoodId?: string;
   name: string;
+  groupLabel?: string;
   unitMode: BaseFoodUnitMode;
   unitLabel: string;
   perBase: MacroProfile;
@@ -70,6 +71,7 @@ export interface DynamicRecipe {
   name: string;
   description: string;
   category: FoodCategory;
+  summarizeEnabledPrefix?: string;
   ingredients: RecipeIngredient[];
 }
 

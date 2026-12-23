@@ -217,6 +217,47 @@ describe('1. Alimentos Modulares, Variantes e Revisão Nutricional', () => {
     expect(built!.entry.calories).toBe(850);
   });
 
+  it('monta prato peça a peça (1 perna + 2 asas + 1 salsicha fresca + 300g arroz cozido) e extras', () => {
+    const perna = getBase('base-perna-frango');
+    const asa = getBase('base-asa-frango');
+    const salsicha = getBase('base-salsicha-fresca');
+    const arroz = getBase('base-arroz-branco');
+
+    const cart = [
+      createPlateCartItem(perna, 1),
+      createPlateCartItem(asa, 2),
+      createPlateCartItem(salsicha, 1),
+      createPlateCartItem(arroz, 300, 'cozido'),
+    ];
+
+    const { totals } = calculatePlateCartTotals(cart);
+    // 165 + (85*2) + 150 + (130*3) = 875 kcal
+    expect(totals.calories).toBe(875);
+    // 21 + 18 + 8.5 + 8.1 = 55.6 -> 56g P
+    expect(totals.protein).toBe(56);
+    // 0 + 0 + 1 + 84.6 = 85.6 -> 86g H
+    expect(totals.carbs).toBe(86);
+    // 9 + 11 + 12 + 0.9 = 32.9 -> 33g G
+    expect(totals.fat).toBe(33);
+
+    // Quick checks on carne assada, baguete e recheios individuais
+    const carne75 = roundMacros(calculateBaseFoodMacros(getBase('base-carne-assada'), 75));
+    expect(carne75.calories).toBe(139); // 185 * 0.75 = 138.75
+    expect(carne75.protein).toBe(21); // 28 * 0.75 = 21
+
+    const baguete1 = roundMacros(calculateBaseFoodMacros(getBase('base-baguete'), 1));
+    expect(baguete1.calories).toBe(145);
+    expect(baguete1.carbs).toBe(29);
+
+    const fiambre2 = roundMacros(calculateBaseFoodMacros(getBase('base-fiambre-fatia'), 2));
+    expect(fiambre2.calories).toBe(44);
+    expect(fiambre2.protein).toBe(8); // 7.6 -> 8
+
+    const manteiga1 = roundMacros(calculateBaseFoodMacros(getBase('base-manteiga'), 1));
+    expect(manteiga1.calories).toBe(74);
+    expect(manteiga1.fat).toBe(8); // 8.2 -> 8
+  });
+
   it('trata casos limite de quantidades 0, negativas, NaN e carrinho vazio', () => {
     const frango = getBase('base-peito-frango');
     expect(scaleMacros(frango.perBase, 'grams', 0).calories).toBe(0);
@@ -280,6 +321,72 @@ describe('2. Batidos e Receitas Dinâmicas (Toggles ON/OFF & Imutabilidade)', ()
 
     const allOff = createDefaultRecipeSelections(batido).map((s) => ({ ...s, enabled: false }));
     expect(buildMealEntryFromDynamicRecipe(batido, allOff)).toBeNull();
+  });
+
+  it('Montar Sandes (recipe-sandes): troca de pão, liga recheios, resume nome e bloqueia tudo OFF', () => {
+    const sandes = DEFAULT_RECIPES.find((r) => r.id === 'recipe-sandes');
+    expect(sandes).toBeDefined();
+    if (!sandes) return;
+
+    const snapshotBefore = JSON.stringify(sandes);
+
+    // Default: apenas Pão de trigo da padaria (1 unid.) está ON
+    const defaults = createDefaultRecipeSelections(sandes);
+    const defaultRes = calculateDynamicRecipeTotals(sandes, defaults);
+    expect(defaultRes.enabledCount).toBe(1);
+    expect(defaultRes.totals.calories).toBe(160);
+    expect(defaultRes.totals.protein).toBe(5);
+
+    // Cenário A: desligar pão da padaria, ligar baguete (1 pedaço) + carne assada (75g)
+    const bagueteCarneSel = defaults.map((s) => {
+      if (s.ingredientId === 'ing-sandes-pao-padaria') return { ...s, enabled: false };
+      if (s.ingredientId === 'ing-sandes-baguete') return { ...s, enabled: true, amount: 1 };
+      if (s.ingredientId === 'ing-sandes-carne-assada') return { ...s, enabled: true, amount: 75 };
+      return s;
+    });
+
+    const resA = calculateDynamicRecipeTotals(sandes, bagueteCarneSel);
+    expect(resA.enabledCount).toBe(2);
+    // 145 + 138.75 = 283.75 -> 284 kcal
+    expect(resA.totals.calories).toBe(284);
+    // 5 + 21 = 26g P
+    expect(resA.totals.protein).toBe(26);
+    expect(resA.totals.carbs).toBe(29);
+    // 1 + 6 = 7g G
+    expect(resA.totals.fat).toBe(7);
+
+    const entryA = buildMealEntryFromDynamicRecipe(sandes, bagueteCarneSel);
+    expect(entryA).not.toBeNull();
+    expect(entryA!.name).toBe('Sandes: Pedaço de baguete + Carne assada fatiada');
+    expect(entryA!.calories).toBe(284);
+
+    // Cenário B: pão da padaria (1) + queijo (2 fatias) + chouriço (1 porção)
+    const queijoChouricoSel = defaults.map((s) => {
+      if (s.ingredientId === 'ing-sandes-queijo') return { ...s, enabled: true, amount: 2 };
+      if (s.ingredientId === 'ing-sandes-chourico') return { ...s, enabled: true, amount: 1 };
+      return s;
+    });
+
+    const resB = calculateDynamicRecipeTotals(sandes, queijoChouricoSel);
+    // 160 + (65*2) + 75 = 365 kcal
+    expect(resB.totals.calories).toBe(365);
+    // 5 + 10 + 4.5 = 19.5 -> 20g P
+    expect(resB.totals.protein).toBe(20);
+    // 32 + 0 + 0.5 = 32.5 -> 33g H
+    expect(resB.totals.carbs).toBe(33);
+    // 1 + 10 + 6 = 17g G
+    expect(resB.totals.fat).toBe(17);
+
+    const entryB = buildMealEntryFromDynamicRecipe(sandes, queijoChouricoSel);
+    expect(entryB!.name).toBe(
+      'Sandes: Pão de trigo da padaria + Queijo flamengo fatiado + Chouriço / Paio fatiado',
+    );
+
+    // Bloqueia quando tudo está OFF e não altera receita base
+    const allOff = defaults.map((s) => ({ ...s, enabled: false }));
+    expect(calculateDynamicRecipeTotals(sandes, allOff).totals.calories).toBe(0);
+    expect(buildMealEntryFromDynamicRecipe(sandes, allOff)).toBeNull();
+    expect(JSON.stringify(sandes)).toBe(snapshotBefore);
   });
 });
 
@@ -422,27 +529,48 @@ describe('3. Migração Segura localStorage / Supabase (v1 → v2)', () => {
     expect(atum?.states?.natural).toBeDefined();
     expect(atum?.states?.azeite).toBeDefined();
 
-    // New base foods added + custom base food preserved
+    // New v2 & v3 base foods added + custom base food preserved
     expect(migrated.baseFoods.some((b) => b.id === 'base-tortitas-milho')).toBe(true);
     expect(migrated.baseFoods.some((b) => b.id === 'base-pao-padaria')).toBe(true);
+    expect(migrated.baseFoods.some((b) => b.id === 'base-perna-frango')).toBe(true);
+    expect(migrated.baseFoods.some((b) => b.id === 'base-asa-frango')).toBe(true);
+    expect(migrated.baseFoods.some((b) => b.id === 'base-salsicha-fresca')).toBe(true);
+    expect(migrated.baseFoods.some((b) => b.id === 'base-carne-assada')).toBe(true);
+    expect(migrated.baseFoods.some((b) => b.id === 'base-baguete')).toBe(true);
+    expect(migrated.baseFoods.some((b) => b.id === 'base-queijo-fatia')).toBe(true);
+    expect(migrated.baseFoods.some((b) => b.id === 'base-fiambre-fatia')).toBe(true);
+    expect(migrated.baseFoods.some((b) => b.id === 'base-chourico')).toBe(true);
+    expect(migrated.baseFoods.some((b) => b.id === 'base-manteiga')).toBe(true);
     expect(migrated.baseFoods.some((b) => b.id === 'base-custom-salmao')).toBe(true);
+
+    // New v3 dynamic recipe automatically added
+    expect(migrated.recipes.some((r) => r.id === 'recipe-sandes')).toBe(true);
 
     // Existing meal history 100% untouched
     expect(migrated.dailyLogs['2026-12-20'].meals).toHaveLength(1);
     expect(migrated.dailyLogs['2026-12-20'].meals[0].name).toBe('Refeição antiga guardada');
   });
 
-  it('respeita edições futuras do utilizador depois de já estar em v2', () => {
-    const editedV2 = normalizeAppData({
+  it('respeita edições futuras do utilizador depois de já estar em v3 e migra v2 → v3', () => {
+    const fromV2 = normalizeAppData({
       version: 2,
+      baseFoods: DEFAULT_BASE_FOODS.filter((b) => b.id !== 'base-perna-frango'),
+      recipes: DEFAULT_RECIPES.filter((r) => r.id !== 'recipe-sandes'),
+    });
+    expect(fromV2.version).toBe(3);
+    expect(fromV2.baseFoods.some((b) => b.id === 'base-perna-frango')).toBe(true);
+    expect(fromV2.recipes.some((r) => r.id === 'recipe-sandes')).toBe(true);
+
+    const editedV3 = normalizeAppData({
+      version: 3,
       foods: [
         {
           ...DEFAULT_FOODS.find((f) => f.id === 'food-bolachas-milho')!,
-          calories: 142, // user custom tweak
+          calories: 142,
         },
       ],
     });
-    expect(editedV2.foods[0].calories).toBe(142);
+    expect(editedV3.foods[0].calories).toBe(142);
   });
 });
 

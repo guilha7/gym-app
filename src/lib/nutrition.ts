@@ -253,23 +253,35 @@ export function buildMealEntryFromDynamicRecipe(
   recipe: DynamicRecipe,
   selections: RecipeIngredientSelection[],
 ): MealLogEntry | null {
-  const { totals, enabledCount, disabledNames } = calculateDynamicRecipeTotals(recipe, selections);
+  const { totals, enabledCount, disabledNames, breakdown } = calculateDynamicRecipeTotals(
+    recipe,
+    selections,
+  );
   if (enabledCount === 0) return null;
 
   const now = new Date();
   const hh = String(now.getHours()).padStart(2, '0');
   const mm = String(now.getMinutes()).padStart(2, '0');
 
-  const suffix =
-    disabledNames.length > 0 && disabledNames.length <= 2
-      ? ` (sem ${disabledNames.map((n) => n.toLowerCase()).join(' e ')})`
-      : disabledNames.length > 2
-        ? ' (personalizado)'
-        : '';
+  let finalName: string;
+  if (recipe.summarizeEnabledPrefix) {
+    const activeNames = breakdown
+      .filter((b) => b.enabled && b.amount > 0)
+      .map((b) => b.ingredient.name);
+    finalName = `${recipe.summarizeEnabledPrefix}: ${activeNames.join(' + ')}`;
+  } else {
+    const suffix =
+      disabledNames.length > 0 && disabledNames.length <= 2
+        ? ` (sem ${disabledNames.map((n) => n.toLowerCase()).join(' e ')})`
+        : disabledNames.length > 2
+          ? ' (personalizado)'
+          : '';
+    finalName = `${recipe.name}${suffix}`;
+  }
 
   return {
     id: uid('recipe'),
-    name: `${recipe.name}${suffix}`,
+    name: finalName,
     category: recipe.category,
     multiplier: 1,
     portionSizeLabel: 'Receita',

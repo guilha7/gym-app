@@ -9,7 +9,7 @@ const DATA_STORAGE_KEY = 'atletapro_app_data_v1';
 const ACTIVE_WORKOUT_KEY = 'atletapro_active_workout_v1';
 
 // Increment whenever default nutritional catalogs receive non-destructive upgrades.
-export const APP_DATA_VERSION = 2;
+export const APP_DATA_VERSION = 3;
 
 // Epoch 0 guarantees an untouched brand-new device never looks "newer" than real cloud data.
 export const INITIAL_EPOCH_ISO = '1970-01-01T00:00:00.000Z';
@@ -29,6 +29,18 @@ const UPDATED_V2_BASE_FOOD_IDS = new Set([
   'base-leite',
 ]);
 const NEW_V2_BASE_FOOD_IDS = new Set(['base-tortitas-milho', 'base-pao-padaria']);
+const NEW_V3_BASE_FOOD_IDS = new Set([
+  'base-perna-frango',
+  'base-asa-frango',
+  'base-salsicha-fresca',
+  'base-carne-assada',
+  'base-baguete',
+  'base-queijo-fatia',
+  'base-fiambre-fatia',
+  'base-chourico',
+  'base-manteiga',
+]);
+const NEW_V3_RECIPE_IDS = new Set(['recipe-sandes']);
 
 export function createInitialAppData(): AppData {
   return {
@@ -79,48 +91,79 @@ function migrateFoodsV2(existing: FoodItem[], incomingVersion: number): FoodItem
   return [...migrated, ...missingNewFoods];
 }
 
-function migrateBaseFoodsV2(existing: BaseFoodItem[], incomingVersion: number): BaseFoodItem[] {
-  if (incomingVersion >= 2) return existing;
+function migrateBaseFoods(existing: BaseFoodItem[], incomingVersion: number): BaseFoodItem[] {
+  let result = existing;
 
-  const defaultById = new Map(DEFAULT_BASE_FOODS.map((b) => [b.id, b]));
+  if (incomingVersion < 2) {
+    const defaultById = new Map(DEFAULT_BASE_FOODS.map((b) => [b.id, b]));
 
-  // 1. Upgrade corrected built-in base foods (toggles & clearer labels), keeping user custom base foods untouched
-  const migrated = existing.map((item) => {
-    if (UPDATED_V2_BASE_FOOD_IDS.has(item.id)) {
-      const updated = defaultById.get(item.id);
-      if (updated) return structuredClone(updated);
+    // 1. Upgrade corrected built-in base foods (toggles & clearer labels), keeping user custom base foods untouched
+    result = result.map((item) => {
+      if (UPDATED_V2_BASE_FOOD_IDS.has(item.id)) {
+        const updated = defaultById.get(item.id);
+        if (updated) return structuredClone(updated);
+      }
+      return item;
+    });
+
+    // 2. Insert new built-in v2 base foods if missing
+    const existingIds = new Set(result.map((b) => b.id));
+    const missingV2 = DEFAULT_BASE_FOODS.filter(
+      (b) => NEW_V2_BASE_FOOD_IDS.has(b.id) && !existingIds.has(b.id),
+    ).map((b) => structuredClone(b));
+
+    if (missingV2.length > 0) {
+      const anchorIdx = result.findIndex((b) => b.id === 'base-pao-forma');
+      if (anchorIdx >= 0) {
+        const copy = [...result];
+        copy.splice(anchorIdx + 1, 0, ...missingV2);
+        result = copy;
+      } else {
+        result = [...result, ...missingV2];
+      }
     }
-    return item;
-  });
-
-  // 2. Insert new built-in v2 base foods if missing
-  const existingIds = new Set(migrated.map((b) => b.id));
-  const missingNewBase = DEFAULT_BASE_FOODS.filter(
-    (b) => NEW_V2_BASE_FOOD_IDS.has(b.id) && !existingIds.has(b.id),
-  ).map((b) => structuredClone(b));
-
-  if (missingNewBase.length === 0) return migrated;
-
-  const anchorIdx = migrated.findIndex((b) => b.id === 'base-pao-forma');
-  if (anchorIdx >= 0) {
-    const out = [...migrated];
-    out.splice(anchorIdx + 1, 0, ...missingNewBase);
-    return out;
   }
-  return [...migrated, ...missingNewBase];
+
+  if (incomingVersion < 3) {
+    const existingIds = new Set(result.map((b) => b.id));
+    const missingV3 = DEFAULT_BASE_FOODS.filter(
+      (b) => NEW_V3_BASE_FOOD_IDS.has(b.id) && !existingIds.has(b.id),
+    ).map((b) => structuredClone(b));
+
+    if (missingV3.length > 0) {
+      result = [...result, ...missingV3];
+    }
+  }
+
+  return result;
 }
 
-function migrateRecipesV2(existing: DynamicRecipe[], incomingVersion: number): DynamicRecipe[] {
-  if (incomingVersion >= 2) return existing;
+function migrateRecipes(existing: DynamicRecipe[], incomingVersion: number): DynamicRecipe[] {
+  let result = existing;
 
-  return existing.map((recipe) => ({
-    ...recipe,
-    ingredients: recipe.ingredients.map((ing) =>
-      ing.baseFoodId === 'base-leite' && ing.name === 'Leite / Bebida vegetal'
-        ? { ...ing, name: 'Leite meio-gordo' }
-        : ing,
-    ),
-  }));
+  if (incomingVersion < 2) {
+    result = result.map((recipe) => ({
+      ...recipe,
+      ingredients: recipe.ingredients.map((ing) =>
+        ing.baseFoodId === 'base-leite' && ing.name === 'Leite / Bebida vegetal'
+          ? { ...ing, name: 'Leite meio-gordo' }
+          : ing,
+      ),
+    }));
+  }
+
+  if (incomingVersion < 3) {
+    const existingIds = new Set(result.map((r) => r.id));
+    const missingV3 = DEFAULT_RECIPES.filter(
+      (r) => NEW_V3_RECIPE_IDS.has(r.id) && !existingIds.has(r.id),
+    ).map((r) => structuredClone(r));
+
+    if (missingV3.length > 0) {
+      result = [...result, ...missingV3];
+    }
+  }
+
+  return result;
 }
 
 export function loadLocalAppData(): AppData {
@@ -175,12 +218,12 @@ export function normalizeAppData(raw: Partial<AppData>): AppData {
 
   const baseFoods =
     Array.isArray(raw.baseFoods) && raw.baseFoods.length > 0
-      ? migrateBaseFoodsV2(raw.baseFoods, incomingVersion)
+      ? migrateBaseFoods(raw.baseFoods, incomingVersion)
       : base.baseFoods;
 
   const recipes =
     Array.isArray(raw.recipes) && raw.recipes.length > 0
-      ? migrateRecipesV2(raw.recipes, incomingVersion)
+      ? migrateRecipes(raw.recipes, incomingVersion)
       : base.recipes;
 
   return {

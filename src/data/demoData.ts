@@ -266,7 +266,7 @@ export function generateDemoData(): AppData {
   }
 
   return {
-    version: 2,
+    version: 3,
     updatedAt: new Date().toISOString(),
     profile: { ...DEFAULT_PROFILE, currentWeightKg: 85.2 },
     preferences: { ...DEFAULT_PREFERENCES },

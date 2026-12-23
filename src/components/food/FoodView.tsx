@@ -7,6 +7,7 @@ import {
   Pencil,
   Plus,
   PlusCircle,
+  Sandwich,
   Search,
   SlidersHorizontal,
   Sparkles,
@@ -108,7 +109,8 @@ export function FoodView() {
     currentDayLog.dayTypeId === 'pre_jogo' ||
     currentDayLog.dayTypeId === 'dia_jogo';
 
-  const batidoRecipe = data.recipes[0] ?? null;
+  const batidoRecipe = data.recipes.find((r) => r.id === 'recipe-batido-hiper') ?? data.recipes[0] ?? null;
+  const sandesRecipe = data.recipes.find((r) => r.id === 'recipe-sandes') ?? null;
 
   const flash = (msg: string) => {
     setFeedbackMsg(msg);
@@ -292,6 +294,16 @@ export function FoodView() {
             >
               <CupSoda className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
               <span>Batido (Modular)</span>
+            </button>
+          )}
+          {sandesRecipe && (
+            <button
+              type="button"
+              onClick={() => setActiveRecipe(sandesRecipe)}
+              className="flex items-center gap-1.5 rounded-xl bg-amber-500/15 px-3 py-2 text-xs font-bold text-amber-200 ring-1 ring-inset ring-amber-500/35 hover:bg-amber-500/25 active:scale-95"
+            >
+              <Sandwich className="h-3.5 w-3.5 shrink-0 text-amber-400" />
+              <span>Montar Sandes</span>
             </button>
           )}
           <button

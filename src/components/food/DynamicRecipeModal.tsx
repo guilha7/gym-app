@@ -61,21 +61,37 @@ function DynamicRecipeBody({
     onClose();
   };
 
+  const activeSummary = recipe.summarizeEnabledPrefix
+    ? breakdown
+        .filter((b) => b.enabled && b.amount > 0)
+        .map((b) => b.ingredient.name)
+        .join(' + ')
+    : '';
+
   return (
     <div className="space-y-4">
-      {/* Ingredients List */}
+      {/* Ingredients List (with optional group headers like Pães / Recheios) */}
       <div className="space-y-2.5">
-        {breakdown.map(({ ingredient, enabled, amount, macros }) => {
+        {breakdown.map(({ ingredient, enabled, amount, macros }, idx) => {
           const rounded = roundMacros(macros);
+          const prevGroup = idx > 0 ? breakdown[idx - 1].ingredient.groupLabel : undefined;
+          const showGroupHeader = Boolean(
+            ingredient.groupLabel && ingredient.groupLabel !== prevGroup,
+          );
           return (
-            <div
-              key={ingredient.id}
-              className={`rounded-2xl border p-3 transition ${
-                enabled
-                  ? 'border-zinc-700/90 bg-zinc-950/90'
-                  : 'border-zinc-800/60 bg-zinc-950/40 opacity-60'
-              }`}
-            >
+            <div key={ingredient.id} className="space-y-2">
+              {showGroupHeader && (
+                <div className="pt-1 text-[11px] font-extrabold uppercase tracking-wider text-emerald-400">
+                  {ingredient.groupLabel}
+                </div>
+              )}
+              <div
+                className={`rounded-2xl border p-3 transition ${
+                  enabled
+                    ? 'border-zinc-700/90 bg-zinc-950/90'
+                    : 'border-zinc-800/60 bg-zinc-950/40 opacity-60'
+                }`}
+              >
               <div className="flex items-center justify-between gap-3">
                 <button
                   type="button"
@@ -159,6 +175,7 @@ function DynamicRecipeBody({
                   </div>
                 </div>
               )}
+              </div>
             </div>
           );
         })}
@@ -166,6 +183,11 @@ function DynamicRecipeBody({
 
       {/* Live Totals Bar */}
       <div className="rounded-2xl border border-emerald-500/35 bg-emerald-950/30 p-3.5">
+        {recipe.summarizeEnabledPrefix && activeSummary && (
+          <p className="mb-2 truncate text-center text-xs font-semibold text-emerald-200">
+            {recipe.summarizeEnabledPrefix}: {activeSummary}
+          </p>
+        )}
         <div className="grid grid-cols-5 gap-1.5 text-center tabular-nums">
           <div>
             <div className="text-[10px] text-zinc-400">Kcal</div>
